@@ -2,11 +2,14 @@ package com.feedpilot.client.feature.devices
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,10 +27,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.feedpilot.client.data.remote.FeedProviderStat
 import com.feedpilot.client.data.remote.FeedStatsBucket
 import com.feedpilot.client.data.remote.FeedStatsResponse
-import com.feedpilot.client.data.remote.FeedStatsSeriesPoint
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.max
 
 private val SuccessGreen = Color(0xFF4CAF50)
@@ -35,87 +41,206 @@ private val FailedRed = Color(0xFFEF5350)
 private val BridgeAmber = Color(0xFFFFA726)
 private val PoolBlue = Color(0xFF42A5F5)
 
-private enum class StatsRange(val label: String) {
-    HOURLY("24H"),
-    DAILY("7D")
-}
-
 private enum class StatsSourceFilter(val label: String) {
     ALL("All"),
     BRIDGE("Bridge"),
     POOL("Pool")
 }
 
+private data class RangePreset(val key: String, val label: String)
+
+private val RANGE_PRESETS = listOf(
+    RangePreset("all", "All"),
+    RangePreset("24h", "24H"),
+    RangePreset("7d", "Past Week"),
+    RangePreset("30d", "Past Month")
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RequestStatsContent(
     stats: FeedStatsResponse?,
+    selectedRange: String,
+    fromDate: String?,
+    toDate: String?,
     isLoading: Boolean,
     errorMessage: String?,
+    onSelectRange: (String) -> Unit,
+    onSelectCustomRange: (String, String) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    when {
-        isLoading && stats == null -> {
-            Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        }
-        errorMessage != null && stats == null -> {
-            Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = errorMessage,
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 14.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = onRetry) { Text("Retry") }
-                }
-            }
-        }
-        stats == null -> {
-            Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No statistics available yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        else -> {
-            Column(
-                modifier = modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OverallSummaryCard(stats.overall)
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
 
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+    if (showDatePicker) {
+        val pickerState = rememberDateRangePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    enabled = pickerState.selectedStartDateMillis != null,
+                    onClick = {
+                        val startMillis = pickerState.selectedStartDateMillis ?: return@TextButton
+                        val endMillis = pickerState.selectedEndDateMillis ?: startMillis
+                        val fromIso = millisToUtcDate(startMillis)
+                        val toIso = millisToUtcDate(endMillis)
+                        showDatePicker = false
+                        onSelectCustomRange(fromIso, toIso)
+                    }
                 ) {
-                    SourceStatCard(
-                        title = "Bridge",
-                        bucket = stats.bridge,
-                        accent = BridgeAmber,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SourceStatCard(
-                        title = "Pool",
-                        bucket = stats.pool,
-                        accent = PoolBlue,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Text("Apply")
                 }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DateRangePicker(
+                state = pickerState,
+                title = {
+                    Text(
+                        "Select Date Range",
+                        modifier = Modifier.padding(start = 20.dp, top = 16.dp),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(440.dp)
+            )
+        }
+    }
 
-                RequestTrendChartCard(stats = stats)
+    Column(modifier = modifier.fillMaxSize()) {
+        // Date-Range Filter Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RANGE_PRESETS.forEach { preset ->
+                FilterChip(
+                    selected = selectedRange == preset.key,
+                    onClick = { onSelectRange(preset.key) },
+                    label = { Text(preset.label, fontSize = 11.sp) }
+                )
+            }
+            FilterChip(
+                selected = selectedRange == "custom",
+                onClick = { showDatePicker = true },
+                leadingIcon = {
+                    Icon(
+                        Icons.Filled.DateRange,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                },
+                label = {
+                    val customLabel = if (selectedRange == "custom" && !fromDate.isNullOrBlank()) {
+                        if (toDate.isNullOrBlank() || toDate == fromDate) fromDate else "$fromDate → $toDate"
+                    } else {
+                        "Custom Range"
+                    }
+                    Text(customLabel, fontSize = 11.sp)
+                }
+            )
+        }
 
-                Spacer(Modifier.height(8.dp))
+        if (isLoading && stats != null) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+            )
+        } else {
+            Spacer(Modifier.height(6.dp))
+        }
+
+        when {
+            isLoading && stats == null -> {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+            errorMessage != null && stats == null -> {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = errorMessage,
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = onRetry) { Text("Retry") }
+                    }
+                }
+            }
+            stats == null -> {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("No statistics available yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            else -> {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OverallSummaryCard(stats.overall, selectedRange, fromDate, toDate)
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SourceStatCard(
+                            title = "Bridge",
+                            bucket = stats.bridge,
+                            accent = BridgeAmber,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SourceStatCard(
+                            title = "Pool",
+                            bucket = stats.pool,
+                            accent = PoolBlue,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (stats.providers.isNotEmpty()) {
+                        ProvidersBreakdownCard(stats.providers)
+                    }
+
+                    RequestTrendChartCard(stats = stats)
+
+                    Spacer(Modifier.height(8.dp))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun OverallSummaryCard(overall: FeedStatsBucket) {
+private fun OverallSummaryCard(
+    overall: FeedStatsBucket,
+    selectedRange: String,
+    fromDate: String?,
+    toDate: String?
+) {
+    val windowLabel = when (selectedRange) {
+        "24h" -> "Last 24 Hours"
+        "7d" -> "Past Week"
+        "30d" -> "Past Month"
+        "custom" -> if (!fromDate.isNullOrBlank()) "$fromDate to ${toDate ?: fromDate}" else "Custom Range"
+        else -> "All Time"
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -132,12 +257,36 @@ private fun OverallSummaryCard(overall: FeedStatsBucket) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "All Bridge & Pool Requests",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Column {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "All Bridge & Pool Requests",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(SuccessGreen)
+                        )
+                        Text(
+                            text = "LIVE",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SuccessGreen
+                        )
+                    }
+                    Text(
+                        text = windowLabel,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -254,6 +403,72 @@ private fun SourceStatCard(
                 success = bucket.success,
                 failed = bucket.failed
             )
+        }
+    }
+}
+
+@Composable
+private fun ProvidersBreakdownCard(providers: List<FeedProviderStat>) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Providers & Third-Party",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            providers.forEach { provider ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = provider.label.ifBlank { provider.key },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${provider.total} reqs",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Success: ${provider.success} (${formatPercent(provider.successRate)}%)",
+                            fontSize = 11.sp,
+                            color = SuccessGreen,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Failed: ${provider.failed} (${formatPercent(provider.failRate)}%)",
+                            fontSize = 11.sp,
+                            color = FailedRed,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    SuccessFailProgressBar(
+                        success = provider.success,
+                        failed = provider.failed
+                    )
+                }
+            }
         }
     }
 }
@@ -390,10 +605,9 @@ private fun SuccessFailProgressBar(success: Int, failed: Int) {
 
 @Composable
 private fun RequestTrendChartCard(stats: FeedStatsResponse) {
-    var range by rememberSaveable { mutableStateOf(StatsRange.HOURLY) }
     var sourceFilter by rememberSaveable { mutableStateOf(StatsSourceFilter.ALL) }
 
-    val series = if (range == StatsRange.HOURLY) stats.hourly else stats.daily
+    val series = stats.series.ifEmpty { stats.daily.ifEmpty { stats.hourly } }
     val chartData = remember(series, sourceFilter) {
         series.map { point ->
             val (s, f) = when (sourceFilter) {
@@ -433,27 +647,13 @@ private fun RequestTrendChartCard(stats: FeedStatsResponse) {
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatsRange.entries.forEach { option ->
+                    StatsSourceFilter.entries.forEach { filter ->
                         FilterChip(
-                            selected = range == option,
-                            onClick = { range = option },
-                            label = { Text(option.label, fontSize = 11.sp) }
+                            selected = sourceFilter == filter,
+                            onClick = { sourceFilter = filter },
+                            label = { Text(filter.label, fontSize = 11.sp) }
                         )
                     }
-                }
-            }
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StatsSourceFilter.entries.forEach { filter ->
-                    FilterChip(
-                        selected = sourceFilter == filter,
-                        onClick = { sourceFilter = filter },
-                        label = { Text(filter.label, fontSize = 11.sp) }
-                    )
                 }
             }
 
@@ -515,7 +715,6 @@ private fun RequestTrendChartCard(stats: FeedStatsResponse) {
                         val w = size.width
                         val h = size.height
 
-                        // Horizontal gridlines (top, middle, bottom)
                         listOf(0f, 0.5f, 1f).forEach { ratio ->
                             val y = h * ratio
                             drawLine(
@@ -528,7 +727,7 @@ private fun RequestTrendChartCard(stats: FeedStatsResponse) {
 
                         val count = chartData.size.coerceAtLeast(1)
                         val slotW = w / count
-                        val barW = (slotW * 0.62f).coerceIn(4.dp.toPx(), 24.dp.toPx())
+                        val barW = (slotW * 0.62f).coerceIn(3.dp.toPx(), 24.dp.toPx())
 
                         chartData.forEachIndexed { idx, (_, success, failed) ->
                             val total = success + failed
@@ -559,7 +758,6 @@ private fun RequestTrendChartCard(stats: FeedStatsResponse) {
                     }
                 }
 
-                // X-axis sparse labels (start, mid, end)
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -608,6 +806,12 @@ private fun LegendDot(label: String, color: Color) {
         Spacer(Modifier.width(4.dp))
         Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+private fun millisToUtcDate(millis: Long): String {
+    val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    sdf.timeZone = TimeZone.getTimeZone("UTC")
+    return sdf.format(Date(millis))
 }
 
 private fun formatPercent(value: Double): String {

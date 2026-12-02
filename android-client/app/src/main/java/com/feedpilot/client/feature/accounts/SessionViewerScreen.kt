@@ -8,6 +8,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -64,7 +65,7 @@ class SessionViewerViewModel @Inject constructor(
     fun load(accountId: String) {
         viewModelScope.launch {
             val account = accountDao.getById(accountId)
-            if (account == null || account.sessionCookies.isBlank()) {
+            if (account == null) {
                 _notFound.value = true
             } else {
                 _username.value = account.username
@@ -99,7 +100,6 @@ fun SessionViewerScreen(
     val cookies by viewModel.sessionCookies.collectAsStateWithLifecycle()
     val username by viewModel.username.collectAsStateWithLifecycle()
     val notFound by viewModel.notFound.collectAsStateWithLifecycle()
-    var capturedFreshSession by remember(accountId) { mutableStateOf(false) }
 
     LaunchedEffect(accountId) { viewModel.load(accountId) }
 
@@ -115,8 +115,71 @@ fun SessionViewerScreen(
         fileUploadCallback = null
     }
 
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var lastSavedCookieHeader by remember(accountId) { mutableStateOf<String?>(null) }
+    var showedSavedToast by remember(accountId) { mutableStateOf(false) }
+    var sawLoginPage by remember(accountId) { mutableStateOf(false) }
+
+    val seededSessionId = remember(cookies) {
+        cookies?.split(";")
+            ?.map { it.trim().split("=", limit = 2) }
+            ?.firstOrNull { it.size == 2 && it[0].trim() == "sessionid" }
+            ?.getOrNull(1)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    fun isLoginOrAuthGateUrl(url: String?): Boolean {
+        val u = url?.lowercase().orEmpty()
+        return u.contains("/accounts/login") || u.contains("/accounts/signup")
+    }
+
+    fun captureIfSignedIn(currentUrl: String?) {
+        if (isLoginOrAuthGateUrl(currentUrl)) {
+            sawLoginPage = true
+            return
+        }
+        val cm = CookieManager.getInstance()
+        val map = mutableMapOf<String, String>()
+        listOf(
+            "https://www.instagram.com",
+            "https://instagram.com",
+            "https://i.instagram.com",
+            "https://accounts.instagram.com"
+        ).forEach { targetUrl ->
+            cm.getCookie(targetUrl)?.split(";")?.forEach { pair ->
+                val parts = pair.trim().split("=", limit = 2)
+                if (parts.size == 2) map.putIfAbsent(parts[0].trim(), parts[1].trim())
+            }
+        }
+        val newSessionId = map["sessionid"]?.trim()
+        val dsUserId = map["ds_user_id"]?.trim()
+        if (newSessionId.isNullOrBlank() || dsUserId.isNullOrBlank()) return
+
+        val isFresh = seededSessionId.isNullOrBlank() ||
+            newSessionId != seededSessionId ||
+            sawLoginPage
+        if (!isFresh) return
+
+        val header = map.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        if (header == lastSavedCookieHeader) return
+        lastSavedCookieHeader = header
+
+        cm.flush()
+        viewModel.saveFreshSession(accountId, header)
+        if (!showedSavedToast) {
+            showedSavedToast = true
+            Toast.makeText(
+                context,
+                "Fresh session saved for @${username ?: "account"}",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
+            captureIfSignedIn(webViewRef?.url)
             fileUploadCallback?.onReceiveValue(null)
             fileUploadCallback = null
         }
@@ -164,11 +227,12 @@ fun SessionViewerScreen(
                         val cookieManager = CookieManager.getInstance()
                         cookieManager.setAcceptCookie(true)
                         cookieManager.setAcceptThirdPartyCookies(this, true)
+                        cookieManager.removeAllCookies(null)
 
                         // Seed every captured cookie onto the domain Instagram's own pages read
                         // from before the first navigation, so the load itself lands signed in
                         // rather than on the logged-out login form.
-                        cookies!!.split(";").forEach { pair ->
+                        cookies.orEmpty().split(";").forEach { pair ->
                             val trimmed = pair.trim()
                             if (trimmed.isNotEmpty()) {
                                 cookieManager.setCookie("https://www.instagram.com", "$trimmed; Domain=.instagram.com; Path=/")
@@ -186,49 +250,26 @@ fun SessionViewerScreen(
                         WebViewNetworkLogging.install(this)
 
                         webViewClient = object : WebViewClient() {
-                            private fun getAllInstagramCookies(): Map<String, String> {
-                                val cm = CookieManager.getInstance()
-                                val map = mutableMapOf<String, String>()
-                                listOf(
-                                    "https://www.instagram.com",
-                                    "https://instagram.com",
-                                    "https://i.instagram.com",
-                                    "https://accounts.instagram.com"
-                                ).forEach { url ->
-                                    cm.getCookie(url)?.split(";")?.forEach { pair ->
-                                        val parts = pair.trim().split("=", limit = 2)
-                                        if (parts.size == 2) map.putIfAbsent(parts[0].trim(), parts[1].trim())
-                                    }
-                                }
-                                return map
-                            }
-
-                            private fun captureIfSignedIn() {
-                                if (capturedFreshSession) return
-                                val all = getAllInstagramCookies()
-                                if (all["sessionid"].isNullOrBlank() || all["ds_user_id"].isNullOrBlank()) return
-                                capturedFreshSession = true
-                                CookieManager.getInstance().flush()
-                                viewModel.saveFreshSession(
-                                    accountId,
-                                    all.entries.joinToString("; ") { "${it.key}=${it.value}" }
-                                )
-                            }
-
                             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                 super.onPageStarted(view, url, favicon)
+                                if (isLoginOrAuthGateUrl(url)) {
+                                    sawLoginPage = true
+                                }
                                 WebViewNetworkLogging.onPageStarted(view)
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
                                 isLoading = false
-                                view?.postDelayed({ captureIfSignedIn() }, 1_500)
+                                view?.postDelayed({ captureIfSignedIn(url ?: view.url) }, 1_200)
                             }
 
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                                 super.doUpdateVisitedHistory(view, url, isReload)
-                                view?.postDelayed({ captureIfSignedIn() }, 1_500)
+                                if (isLoginOrAuthGateUrl(url)) {
+                                    sawLoginPage = true
+                                }
+                                view?.postDelayed({ captureIfSignedIn(url ?: view.url) }, 1_200)
                             }
 
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -236,7 +277,13 @@ fun SessionViewerScreen(
                             }
                         }
 
-                        loadUrl("https://www.instagram.com/")
+                        webViewRef = this
+                        val initialUrl = if (cookies.isNullOrBlank()) {
+                            "https://www.instagram.com/accounts/login/"
+                        } else {
+                            "https://www.instagram.com/"
+                        }
+                        loadUrl(initialUrl)
                     }
                 }
             )

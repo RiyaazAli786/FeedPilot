@@ -40,6 +40,17 @@ data class FeedStatsBucket(
 )
 
 @Serializable
+data class FeedProviderStat(
+    val key: String = "",
+    val label: String = "",
+    val total: Int = 0,
+    val success: Int = 0,
+    val failed: Int = 0,
+    val successRate: Double = 0.0,
+    val failRate: Double = 0.0
+)
+
+@Serializable
 data class FeedStatsSeriesPoint(
     val key: String = "",
     val label: String = "",
@@ -55,9 +66,14 @@ data class FeedStatsSeriesPoint(
 data class FeedStatsResponse(
     val success: Boolean = true,
     val generatedAt: String? = null,
+    val range: String = "all",
+    val from: String? = null,
+    val to: String? = null,
     val overall: FeedStatsBucket = FeedStatsBucket(),
     val bridge: FeedStatsBucket = FeedStatsBucket(),
     val pool: FeedStatsBucket = FeedStatsBucket(),
+    val providers: List<FeedProviderStat> = emptyList(),
+    val series: List<FeedStatsSeriesPoint> = emptyList(),
     val hourly: List<FeedStatsSeriesPoint> = emptyList(),
     val daily: List<FeedStatsSeriesPoint> = emptyList()
 )
@@ -81,7 +97,11 @@ interface ExceptionUsersApi {
     suspend fun remove(@Path("username") username: String): ExceptionUserResult
 
     @GET("api/feed-stats")
-    suspend fun getFeedStats(): FeedStatsResponse
+    suspend fun getFeedStats(
+        @Query("range") range: String = "all",
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null
+    ): FeedStatsResponse
 }
 
 internal fun createExceptionUsersApi(

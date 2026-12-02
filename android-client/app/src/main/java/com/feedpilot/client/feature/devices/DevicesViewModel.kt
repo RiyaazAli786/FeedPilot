@@ -30,7 +30,10 @@ data class DevicesUiState(
     val bridgeOnCount: Int = 0,
     val feedStats: FeedStatsResponse? = null,
     val statsLoading: Boolean = false,
-    val statsError: String? = null
+    val statsError: String? = null,
+    val statsRange: String = "all",
+    val statsFromDate: String? = null,
+    val statsToDate: String? = null
 )
 
 @HiltViewModel
@@ -86,21 +89,48 @@ class DevicesViewModel @Inject constructor(
         loadFeedStats()
     }
 
-    fun loadFeedStats() {
+    fun selectStatsRange(range: String) {
+        _uiState.value = _uiState.value.copy(
+            statsRange = range,
+            statsFromDate = if (range == "custom") _uiState.value.statsFromDate else null,
+            statsToDate = if (range == "custom") _uiState.value.statsToDate else null
+        )
+        loadFeedStats()
+    }
+
+    fun selectCustomDateRange(fromIso: String, toIso: String) {
+        _uiState.value = _uiState.value.copy(
+            statsRange = "custom",
+            statsFromDate = fromIso,
+            statsToDate = toIso
+        )
+        loadFeedStats()
+    }
+
+    fun loadFeedStats(silent: Boolean = false) {
+        val state = _uiState.value
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(statsLoading = true, statsError = null)
+            if (!silent) {
+                _uiState.value = _uiState.value.copy(statsLoading = true, statsError = null)
+            }
             try {
-                val stats = exceptionUsersApi.getFeedStats()
+                val stats = exceptionUsersApi.getFeedStats(
+                    range = state.statsRange,
+                    from = state.statsFromDate,
+                    to = state.statsToDate
+                )
                 _uiState.value = _uiState.value.copy(
                     feedStats = stats,
                     statsLoading = false,
                     statsError = null
                 )
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    statsLoading = false,
-                    statsError = e.message ?: "Failed to load request statistics"
-                )
+                if (!silent || _uiState.value.feedStats == null) {
+                    _uiState.value = _uiState.value.copy(
+                        statsLoading = false,
+                        statsError = e.message ?: "Failed to load request statistics"
+                    )
+                }
             }
         }
     }

@@ -38,6 +38,17 @@ fun DevicesScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var selectedSection by rememberSaveable { mutableIntStateOf(0) }
 
+    // Live-sync request statistics every 5 seconds while the Statistics tab is visible
+    LaunchedEffect(selectedSection, uiState.statsRange, uiState.statsFromDate, uiState.statsToDate) {
+        if (selectedSection == 1) {
+            viewModel.loadFeedStats(silent = uiState.feedStats != null)
+            while (true) {
+                kotlinx.coroutines.delay(5_000L)
+                viewModel.loadFeedStats(silent = true)
+            }
+        }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -105,8 +116,13 @@ fun DevicesScreen(
             if (selectedSection == 1) {
                 RequestStatsContent(
                     stats = uiState.feedStats,
+                    selectedRange = uiState.statsRange,
+                    fromDate = uiState.statsFromDate,
+                    toDate = uiState.statsToDate,
                     isLoading = uiState.statsLoading,
                     errorMessage = uiState.statsError,
+                    onSelectRange = viewModel::selectStatsRange,
+                    onSelectCustomRange = viewModel::selectCustomDateRange,
                     onRetry = viewModel::loadFeedStats,
                     modifier = Modifier.weight(1f)
                 )

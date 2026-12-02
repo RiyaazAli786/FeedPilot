@@ -90,9 +90,20 @@ class ExceptionUsersApiTest {
                 {
                   "success": true,
                   "generatedAt": "2026-12-02T12:00:00.000Z",
+                  "range": "custom",
+                  "from": "2026-11-25",
+                  "to": "2026-12-02",
                   "overall": {"total": 10, "success": 8, "failed": 2, "successRate": 80.0, "failRate": 20.0},
                   "bridge": {"total": 6, "success": 5, "failed": 1, "successRate": 83.3, "failRate": 16.7},
                   "pool": {"total": 4, "success": 3, "failed": 1, "successRate": 75.0, "failRate": 25.0},
+                  "providers": [
+                    {"key": "fastdl", "label": "FastDL", "total": 2, "success": 1, "failed": 1, "successRate": 50.0, "failRate": 50.0},
+                    {"key": "igram", "label": "IGram", "total": 1, "success": 1, "failed": 0, "successRate": 100.0, "failRate": 0.0},
+                    {"key": "anonyig", "label": "AnonyIG", "total": 1, "success": 0, "failed": 1, "successRate": 0.0, "failRate": 100.0}
+                  ],
+                  "series": [
+                    {"key": "2026-12-02", "label": "02 Dec", "bridgeSuccess": 5, "bridgeFailed": 1, "poolSuccess": 3, "poolFailed": 1, "totalSuccess": 8, "totalFailed": 2}
+                  ],
                   "hourly": [
                     {"key": "2026-12-02T12", "label": "12:00", "bridgeSuccess": 5, "bridgeFailed": 1, "poolSuccess": 3, "poolFailed": 1, "totalSuccess": 8, "totalFailed": 2}
                   ],
@@ -102,14 +113,19 @@ class ExceptionUsersApiTest {
                 }
             """.trimIndent()))
             server.start()
-            val stats = createExceptionUsersApi(json, server.url("/").toString()).getFeedStats()
+            val stats = createExceptionUsersApi(json, server.url("/").toString())
+                .getFeedStats(range = "custom", from = "2026-11-25", to = "2026-12-02")
             assertEquals(10, stats.overall.total)
             assertEquals(80.0, stats.overall.successRate, 0.01)
             assertEquals(5, stats.bridge.success)
             assertEquals(1, stats.pool.failed)
-            assertEquals(1, stats.hourly.size)
+            assertEquals(3, stats.providers.size)
+            assertEquals("FastDL", stats.providers.first().label)
+            assertEquals(1, stats.series.size)
             assertEquals("12:00", stats.hourly.first().label)
             assertEquals("02 Dec", stats.daily.first().label)
+            val req = server.takeRequest(2, TimeUnit.SECONDS)!!
+            assertEquals("/api/feed-stats?range=custom&from=2026-11-25&to=2026-12-02", req.path)
         }
     }
 }
