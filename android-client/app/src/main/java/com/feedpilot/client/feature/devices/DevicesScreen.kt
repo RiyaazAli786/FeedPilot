@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +36,7 @@ fun DevicesScreen(
 ) {
     val balanceState by balanceViewModel.state.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var selectedSection by rememberSaveable { mutableIntStateOf(0) }
 
     Column(
         Modifier
@@ -60,7 +62,7 @@ fun DevicesScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Registered Devices",
+                    text = if (selectedSection == 0) "Registered Devices" else "Request Statistics",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
@@ -75,8 +77,40 @@ fun DevicesScreen(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
 
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = selectedSection == 0,
+                    onClick = { selectedSection = 0 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                ) {
+                    Text("Devices (${uiState.total})", fontSize = 12.sp)
+                }
+                SegmentedButton(
+                    selected = selectedSection == 1,
+                    onClick = { selectedSection = 1 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                ) {
+                    val reqTotal = uiState.feedStats?.overall?.total
+                    Text(
+                        if (reqTotal != null) "Statistics ($reqTotal)" else "Statistics",
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            if (selectedSection == 1) {
+                RequestStatsContent(
+                    stats = uiState.feedStats,
+                    isLoading = uiState.statsLoading,
+                    errorMessage = uiState.statsError,
+                    onRetry = viewModel::loadFeedStats,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
             // Quick Stats Row
             Row(
                 Modifier.fillMaxWidth(),
@@ -238,6 +272,7 @@ fun DevicesScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

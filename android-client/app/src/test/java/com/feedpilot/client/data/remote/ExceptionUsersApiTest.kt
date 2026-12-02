@@ -83,4 +83,33 @@ class ExceptionUsersApiTest {
             }
         }
     }
+
+    @Test fun getFeedStatsParsesBridgePoolAndSeries() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""
+                {
+                  "success": true,
+                  "generatedAt": "2026-12-02T12:00:00.000Z",
+                  "overall": {"total": 10, "success": 8, "failed": 2, "successRate": 80.0, "failRate": 20.0},
+                  "bridge": {"total": 6, "success": 5, "failed": 1, "successRate": 83.3, "failRate": 16.7},
+                  "pool": {"total": 4, "success": 3, "failed": 1, "successRate": 75.0, "failRate": 25.0},
+                  "hourly": [
+                    {"key": "2026-12-02T12", "label": "12:00", "bridgeSuccess": 5, "bridgeFailed": 1, "poolSuccess": 3, "poolFailed": 1, "totalSuccess": 8, "totalFailed": 2}
+                  ],
+                  "daily": [
+                    {"key": "2026-12-02", "label": "02 Dec", "bridgeSuccess": 5, "bridgeFailed": 1, "poolSuccess": 3, "poolFailed": 1, "totalSuccess": 8, "totalFailed": 2}
+                  ]
+                }
+            """.trimIndent()))
+            server.start()
+            val stats = createExceptionUsersApi(json, server.url("/").toString()).getFeedStats()
+            assertEquals(10, stats.overall.total)
+            assertEquals(80.0, stats.overall.successRate, 0.01)
+            assertEquals(5, stats.bridge.success)
+            assertEquals(1, stats.pool.failed)
+            assertEquals(1, stats.hourly.size)
+            assertEquals("12:00", stats.hourly.first().label)
+            assertEquals("02 Dec", stats.daily.first().label)
+        }
+    }
 }

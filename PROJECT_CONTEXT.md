@@ -1,7 +1,7 @@
 # FeedPilot Project Context
 
-Reviewed against repository source: 2026-11-19.
-Baseline commit: `cf7139d` (chore(release): bump version to v2.0.128 [skip ci]).
+Reviewed against repository source: 2026-12-02.
+Baseline commit: `0e2d516` (chore(release): bump version to v2.0.135 [skip ci]).
 Validated with live build and test suites: .NET 10 compilation target, BridgeChecks, and Android unit tests on JVM 17 (Gradle 8.13).
 
 ## Purpose and scope
@@ -190,10 +190,10 @@ Source wins over older prose. Known discrepancies in existing documents:
 - The performance plan describes missing Room indexes; indexes are now present. Reassess each proposed improvement against current code.
 - Earlier context lists `Implementation.md` and a `scripts/` diagnostic file that were absent from the inspected source inventory.
 
-Verification status (2026-11-09):
+Verification status (2026-12-02):
 - Backend: `dotnet build backend\FeedPilot.sln` built successfully with 0 errors (`net10.0`).
-- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks` executed 100% PASS across all scenarios.
-- Android Unit Tests: `gradlew.bat testDebugUnitTest` executed 100% PASS across all 87 tests. Adjusted `InstagramRepositoryTest.kt` to align with chronological timeline sorting.
+- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks` passed selection, multi-device round-robin, and failover checks except `disabled device releases account locks` (`FailoverChecks.cs:line 171`).
+- Android Unit Tests: `gradlew.bat testDebugUnitTest` passed (`BUILD SUCCESSFUL`), including `InstagramFeedSessionTest` and `BridgeModeSettingsTest`.
 
 ## Where to start for future changes
 
