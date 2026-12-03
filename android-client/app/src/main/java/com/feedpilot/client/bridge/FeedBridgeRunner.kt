@@ -217,8 +217,77 @@ class FeedBridgeRunner @Inject constructor(
                     }
                 }
 
-                if (feed.items.isEmpty()) {
-                    val profileLabel = feed.profile?.username?.let { "@$it" } ?: feedTarget
+                var resolvedFeed = feed
+                if (resolvedFeed.items.isEmpty()) {
+                    if (resolvedFeed.profile == null ||
+                        ((resolvedFeed.profile?.followerCount ?: 0L) == 0L && (resolvedFeed.profile?.followingCount ?: 0L) == 0L) ||
+                        resolvedFeed.profile?.isPrivate != true
+                    ) {
+                        val p = runCatching { instagram.getUserProfileDetails(feedTarget, account.sessionCookies) }.getOrNull()
+                        if (p != null) {
+                            val merged = resolvedFeed.profile?.copy(
+                                id = p.id.ifBlank { resolvedFeed.profile?.id.orEmpty() },
+                                username = p.username.ifBlank { resolvedFeed.profile?.username.orEmpty() },
+                                followerCount = if (p.followerCount > 0) p.followerCount else resolvedFeed.profile?.followerCount ?: 0,
+                                followingCount = if (p.followingCount > 0) p.followingCount else resolvedFeed.profile?.followingCount ?: 0,
+                                mediaCount = if (p.mediaCount > 0) p.mediaCount else resolvedFeed.profile?.mediaCount ?: 0,
+                                fullName = p.fullName.ifBlank { resolvedFeed.profile?.fullName.orEmpty() },
+                                biography = p.biography.ifBlank { resolvedFeed.profile?.biography.orEmpty() },
+                                profilePicUrl = p.profilePicUrl.ifBlank { resolvedFeed.profile?.profilePicUrl.orEmpty() },
+                                isPrivate = p.isPrivate || (resolvedFeed.profile?.isPrivate == true),
+                                isVerified = p.isVerified || (resolvedFeed.profile?.isVerified == true)
+                            ) ?: p
+                            resolvedFeed = resolvedFeed.copy(profile = merged)
+                        }
+                    }
+
+                    if (resolvedFeed.profile?.isPrivate == true) {
+                        val targetUsername = job.targetUsername?.takeIf { it.isNotBlank() }
+                            ?: target.takeIf { it.any { char -> !char.isDigit() } }
+                        val resolvedProfile = resolvedFeed.profile
+                        if (!targetUsername.isNullOrBlank() && resolvedProfile != null &&
+                            !resolvedProfile.username.isNullOrBlank() &&
+                            !resolvedProfile.username.equals(targetUsername, ignoreCase = true)
+                        ) {
+                            Log.e(TAG, "Bridge feed profile mismatch: target is @$targetUsername but feed returned @${resolvedProfile.username}")
+                            lastErrorCode = "IG_PROFILE_MISMATCH"
+                            lastErrorMessage = "Device resolved profile @${resolvedProfile.username} instead of target @$targetUsername."
+                            if (attemptNum < totalAccounts) {
+                                Log.i(TAG, "Bridge job ${job.id}: retrying with next account on this device...")
+                                continue
+                            }
+                            break
+                        }
+
+                        val data = resolvedFeed.toBridgeResultData(job.limit, emptyList(), emptyList())
+                        if (!isBridgeEnabled()) return
+                        val followerCount = resolvedProfile?.followerCount
+                        val followingCount = resolvedProfile?.followingCount
+                        BridgeStatusStore.finished(0)
+                        BridgeStatusStore.sendingResult()
+                        returningResult = true
+
+                        val result = api.completeBridgeJob(job.id, CompleteBridgeJobRequest(data, resolvedAccountUsername = account.username))
+                        if (result.accepted) {
+                            val label = resolvedProfile?.username?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: feedTarget
+                            BridgeStatusStore.resultReturned(
+                                postCount = 0,
+                                followerCount = followerCount,
+                                followingCount = followingCount,
+                                message = "Private account $label ($followerCount followers, $followingCount following)."
+                            )
+                            jobCompleted = true
+                            Log.i(TAG, "Bridge job ${job.id} reported private profile $label (followers=$followerCount, following=$followingCount) using @${account.username}")
+                            break
+                        } else {
+                            BridgeStatusStore.resultFailed("Result was not accepted: ${result.status}")
+                            lastErrorCode = "JOB_NOT_ACCEPTED"
+                            lastErrorMessage = "Server did not accept private profile result: ${result.status}"
+                            break
+                        }
+                    }
+
+                    val profileLabel = resolvedFeed.profile?.username?.let { "@$it" } ?: feedTarget
                     lastErrorCode = "IG_EMPTY_FEED"
                     lastErrorMessage = "Instagram feed API returned zero posts for $profileLabel."
                     Log.w(TAG, "Bridge job ${job.id} account @${account.username} returned zero posts.")
@@ -300,7 +369,6 @@ class FeedBridgeRunner @Inject constructor(
                     }
                 }
 
-                var resolvedFeed = feed
                 if (resolvedFeed.profile == null || ((resolvedFeed.profile?.followerCount ?: 0L) == 0L && (resolvedFeed.profile?.followingCount ?: 0L) == 0L)) {
                     val p = runCatching { instagram.getUserProfileDetails(feedTarget, account.sessionCookies) }.getOrNull()
                     if (p != null && (p.followerCount > 0 || p.followingCount > 0 || p.mediaCount > 0)) {

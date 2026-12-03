@@ -350,6 +350,21 @@ public class FeedBridgeService : IFeedBridgeService
                 _activeJobCompletions.TryRemove(job.Id, out _);
             }
 
+            if (job.ErrorCode == "IG_PRIVATE_PROFILE")
+            {
+                object? privateData = string.IsNullOrWhiteSpace(job.ResponseJson) ? null
+                    : JsonSerializer.Deserialize<object>(job.ResponseJson, JsonOptions);
+                return new BridgeFeedResponse(
+                    false,
+                    "android-device",
+                    job.Id,
+                    job.AssignedDeviceId,
+                    account?.InstagramUsername,
+                    sw.ElapsedMilliseconds,
+                    Data: privateData,
+                    Code: "IG_PRIVATE_PROFILE",
+                    Message: job.ErrorMessage ?? "Target Instagram account is private.");
+            }
             lastFailure = Fail(job.ErrorCode ?? "JOB_FAILED",
                 job.ErrorMessage ?? "Feed bridge job failed.", job.Id);
             if (job.ErrorCode is "INVALID_REQUEST" or "INVALID_TARGET") return lastFailure;
@@ -631,9 +646,13 @@ public class FeedBridgeService : IFeedBridgeService
             }
 
             var now = DateTime.UtcNow;
-            if (request.Data.ValueKind != JsonValueKind.Object ||
-                !request.Data.TryGetProperty("items", out var items) ||
-                items.ValueKind != JsonValueKind.Array || items.GetArrayLength() == 0)
+            var hasItems = request.Data.ValueKind == JsonValueKind.Object &&
+                request.Data.TryGetProperty("items", out var items) &&
+                items.ValueKind == JsonValueKind.Array &&
+                items.GetArrayLength() > 0;
+            var isPrivateProfile = IsPrivateProfileData(request.Data);
+
+            if (!hasItems && !isPrivateProfile)
             {
                 job.Status = FeedBridgeJobStatus.Failed;
                 job.ErrorCode = "IG_EMPTY_FEED";
@@ -679,10 +698,20 @@ public class FeedBridgeService : IFeedBridgeService
                     resolvedAccount.UpdatedAt = now;
                 }
             }
-            job.Status = FeedBridgeJobStatus.Completed;
             job.ResponseJson = JsonSerializer.Serialize(request.Data, JsonOptions);
             job.CompletedAt = now;
             job.UpdatedAt = now;
+            if (!hasItems && isPrivateProfile)
+            {
+                job.Status = FeedBridgeJobStatus.Failed;
+                job.ErrorCode = "IG_PRIVATE_PROFILE";
+                job.ErrorMessage = "Target Instagram account is private.";
+                await ReleaseAssignedAccountAsync(job, false, job.ErrorCode, job.ErrorMessage, ct);
+                await _db.SaveChangesAsync(ct);
+                SignalJobCompletion(job.Id);
+                return new BridgeJobResultDto(true, job.Status.ToString());
+            }
+            job.Status = FeedBridgeJobStatus.Completed;
             job.ErrorCode = null;
             job.ErrorMessage = null;
             await ReleaseAssignedAccountAsync(job, success: true, errorCode: null, errorMessage: null, ct);
@@ -962,6 +991,13 @@ public class FeedBridgeService : IFeedBridgeService
             _db.FeedBridgeDeviceStates.Any(d => d.AppId == appId && d.DeviceId == deviceId &&
                 d.InstallationId == j.AssignedInstallationId && d.BridgeEnabled) &&
             _db.FeedBridgeAccountStates.Any(a => a.Id == j.AssignedAccountStateId && a.AppId == appId), ct);
+
+    private static bool IsPrivateProfileData(JsonElement data) =>
+        data.ValueKind == JsonValueKind.Object &&
+        data.TryGetProperty("profile", out var profile) &&
+        profile.ValueKind == JsonValueKind.Object &&
+        profile.TryGetProperty("isPrivate", out var isPrivate) &&
+        isPrivate.ValueKind == JsonValueKind.True;
 
     private static BridgeFeedResponse Fail(string code, string message, Guid? jobId = null) =>
         new(false, "android-device", jobId, Code: code, Message: message);

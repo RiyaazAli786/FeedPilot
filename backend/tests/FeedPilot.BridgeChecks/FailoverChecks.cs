@@ -18,6 +18,7 @@ internal static class FailoverChecks
         await ScenarioAsync("relational failure", "IG_EMPTY_FEED", sqlite: true);
         await ScenarioAsync("disabled device", "DISABLED");
         await DisableEnableAsync();
+        await PrivateProfileAsync();
         await CancellationAsync();
     }
 
@@ -157,6 +158,66 @@ internal static class FailoverChecks
         Assert((await service.PollAsync("app", "first", "install", CancellationToken.None))?.Id == next.Id,
             "re-enabled device can claim a new job");
         Console.WriteLine("PASS: disable, reject work, and re-enable");
+    }
+
+    private static async Task PrivateProfileAsync()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        using (var seed = new AppDbContext(options))
+        {
+            var s = Service(seed);
+            await Heartbeat(s, "first");
+            await Heartbeat(s, "second");
+        }
+
+        using var requestDb = new AppDbContext(options);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var resultTask = Service(requestDb).ExecuteFeedAsync(
+            new BridgeFeedRequest(null, "samyrocks", null), limit.Token);
+
+        while (!resultTask.IsCompleted)
+        {
+            using var workerDb = new AppDbContext(options);
+            var worker = Service(workerDb);
+            var job = await worker.PollAsync("app", "first", "install", limit.Token);
+            if (job is not null)
+            {
+                var payload = new CompleteBridgeJobRequest(JsonSerializer.SerializeToElement(new
+                {
+                    profile = new
+                    {
+                        id = "619675",
+                        username = "samyrocks",
+                        fullName = "Samiyat Villegas",
+                        followerCount = 4222L,
+                        followingCount = 1812L,
+                        mediaCount = 1631L,
+                        isPrivate = true,
+                        isVerified = true
+                    },
+                    items = Array.Empty<object>()
+                }));
+                var completed = await worker.CompleteAsync(job.Id, "app", "first", payload, limit.Token);
+                Assert(completed.Accepted, "private profile completion is accepted");
+            }
+            await Task.Delay(50, limit.Token);
+        }
+
+        var result = await resultTask;
+        Assert(!result.Success && result.Code == "IG_PRIVATE_PROFILE", "private profile returns IG_PRIVATE_PROFILE");
+        Assert(result.Data is not null, "private profile preserves profile data");
+        var dataJson = JsonSerializer.SerializeToElement(result.Data);
+        Assert(dataJson.GetProperty("profile").GetProperty("isPrivate").GetBoolean(), "profile.isPrivate is true");
+        Assert(dataJson.GetProperty("profile").GetProperty("followerCount").GetInt64() == 4222L, "followerCount preserved");
+        Assert(dataJson.GetProperty("profile").GetProperty("followingCount").GetInt64() == 1812L, "followingCount preserved");
+
+        using var check = new AppDbContext(options);
+        var jobs = await check.FeedBridgeJobs.ToListAsync();
+        Assert(jobs.Count == 1, "private profile does not fail over to second device");
+        Assert(!await check.FeedBridgeAccountStates.AnyAsync(a => a.IsBusy || a.CooldownUntil != null),
+            "private profile does not penalize or lock the fetching account");
+        Console.WriteLine("PASS: private profile preserves counts and skips failover");
     }
 
     private static FeedBridgeService Service(AppDbContext db) => new(db, NullLogger<FeedBridgeService>.Instance);

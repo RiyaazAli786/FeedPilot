@@ -47,6 +47,7 @@ public class BridgeFeedController : ControllerBase
         var status = response.Code switch
         {
             "INVALID_REQUEST" => StatusCodes.Status400BadRequest,
+            "IG_PRIVATE_PROFILE" => StatusCodes.Status422UnprocessableEntity,
             "NO_ACTIVE_SESSION" => StatusCodes.Status503ServiceUnavailable,
             "JOB_TIMEOUT" => StatusCodes.Status504GatewayTimeout,
             _ => StatusCodes.Status502BadGateway
