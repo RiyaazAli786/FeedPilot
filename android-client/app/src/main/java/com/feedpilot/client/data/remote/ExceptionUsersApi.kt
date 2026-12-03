@@ -30,6 +30,54 @@ data class ExceptionUserResult(
     val deleted: Boolean? = null
 )
 
+@Serializable
+data class FeedStatsBucket(
+    val total: Int = 0,
+    val success: Int = 0,
+    val failed: Int = 0,
+    val successRate: Double = 0.0,
+    val failRate: Double = 0.0
+)
+
+@Serializable
+data class FeedProviderStat(
+    val key: String = "",
+    val label: String = "",
+    val total: Int = 0,
+    val success: Int = 0,
+    val failed: Int = 0,
+    val successRate: Double = 0.0,
+    val failRate: Double = 0.0
+)
+
+@Serializable
+data class FeedStatsSeriesPoint(
+    val key: String = "",
+    val label: String = "",
+    val bridgeSuccess: Int = 0,
+    val bridgeFailed: Int = 0,
+    val poolSuccess: Int = 0,
+    val poolFailed: Int = 0,
+    val totalSuccess: Int = 0,
+    val totalFailed: Int = 0
+)
+
+@Serializable
+data class FeedStatsResponse(
+    val success: Boolean = true,
+    val generatedAt: String? = null,
+    val range: String = "all",
+    val from: String? = null,
+    val to: String? = null,
+    val overall: FeedStatsBucket = FeedStatsBucket(),
+    val bridge: FeedStatsBucket = FeedStatsBucket(),
+    val pool: FeedStatsBucket = FeedStatsBucket(),
+    val providers: List<FeedProviderStat> = emptyList(),
+    val series: List<FeedStatsSeriesPoint> = emptyList(),
+    val hourly: List<FeedStatsSeriesPoint> = emptyList(),
+    val daily: List<FeedStatsSeriesPoint> = emptyList()
+)
+
 interface ExceptionUsersApi {
     // Never send `username` on this GET: GetIGFeed treats that as registration.
     @GET("api/exception-users")
@@ -47,6 +95,13 @@ interface ExceptionUsersApi {
 
     @DELETE("api/exception-users/{username}")
     suspend fun remove(@Path("username") username: String): ExceptionUserResult
+
+    @GET("api/feed-stats")
+    suspend fun getFeedStats(
+        @Query("range") range: String = "all",
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null
+    ): FeedStatsResponse
 }
 
 internal fun createExceptionUsersApi(

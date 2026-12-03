@@ -1,10 +1,14 @@
 package com.feedpilot.client.feature.tasks
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -25,6 +29,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -58,6 +63,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import com.feedpilot.client.common.isUpgradedWithin24h
@@ -758,11 +764,58 @@ internal fun ProfileUpdateDialog(
     ) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var bio by remember(account.id) { mutableStateOf("") }
     var caption by remember(account.id) { mutableStateOf("") }
     var profilePicUri by remember(account.id) { mutableStateOf<Uri?>(null) }
     var storyUris by remember(account.id) { mutableStateOf<List<Uri>>(emptyList()) }
     var feedUris by remember(account.id) { mutableStateOf<List<Uri>>(emptyList()) }
+    var savingProfilePic by remember(account.id) { mutableStateOf(false) }
+
+    val fetchedPicUrl = account.profilePictureUrl?.takeIf { it.isNotBlank() }
+
+    fun saveFetchedProfilePic() {
+        val url = fetchedPicUrl ?: return
+        if (savingProfilePic) return
+        savingProfilePic = true
+        scope.launch {
+            val result = com.feedpilot.client.common.GalleryImageSaver.saveImageUrlToGallery(
+                context = context,
+                imageUrl = url,
+                filePrefix = "ig_${account.username}"
+            )
+            savingProfilePic = false
+            result.onSuccess { fileName ->
+                Toast.makeText(context, "Saved to Gallery: $fileName", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    err.message ?: "Could not save profile picture to gallery.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            saveFetchedProfilePic()
+        } else {
+            Toast.makeText(context, "Storage permission is required to save to gallery.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun onSaveFetchedProfilePicClick() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            saveFetchedProfilePic()
+        }
+    }
 
     val profilePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         profilePicUri = uri
@@ -832,6 +885,55 @@ internal fun ProfileUpdateDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (fetchedPicUrl != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Avatar(
+                                fetchedPicUrl,
+                                size = 40,
+                                isActive = account.isLoggedIn
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Fetched Profile Pic",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "@${account.username}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { onSaveFetchedProfilePicClick() },
+                                enabled = !savingProfilePic && !progress.running,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                if (savingProfilePic) {
+                                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (savingProfilePic) "Saving..." else "Save", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
                 Text(
                     "Use each action button to update only that field.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

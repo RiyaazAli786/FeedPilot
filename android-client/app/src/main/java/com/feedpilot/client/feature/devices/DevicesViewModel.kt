@@ -3,6 +3,8 @@ package com.feedpilot.client.feature.devices
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.feedpilot.client.common.Resource
+import com.feedpilot.client.data.remote.ExceptionUsersApi
+import com.feedpilot.client.data.remote.FeedStatsResponse
 import com.feedpilot.client.data.remote.dto.DeviceListItemDto
 import com.feedpilot.client.data.remote.dto.PagedDevicesDto
 import com.feedpilot.client.data.repository.DeviceRepository
@@ -25,12 +27,19 @@ data class DevicesUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val onlineCount: Int = 0,
-    val bridgeOnCount: Int = 0
+    val bridgeOnCount: Int = 0,
+    val feedStats: FeedStatsResponse? = null,
+    val statsLoading: Boolean = false,
+    val statsError: String? = null,
+    val statsRange: String = "all",
+    val statsFromDate: String? = null,
+    val statsToDate: String? = null
 )
 
 @HiltViewModel
 class DevicesViewModel @Inject constructor(
-    private val deviceRepository: DeviceRepository
+    private val deviceRepository: DeviceRepository,
+    private val exceptionUsersApi: ExceptionUsersApi
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DevicesUiState())
@@ -40,6 +49,7 @@ class DevicesViewModel @Inject constructor(
 
     init {
         loadDevices(page = 1)
+        loadFeedStats()
     }
 
     fun onSearchQueryChanged(query: String) {
@@ -76,6 +86,53 @@ class DevicesViewModel @Inject constructor(
 
     fun refresh() {
         loadDevices(page = _uiState.value.page)
+        loadFeedStats()
+    }
+
+    fun selectStatsRange(range: String) {
+        _uiState.value = _uiState.value.copy(
+            statsRange = range,
+            statsFromDate = if (range == "custom") _uiState.value.statsFromDate else null,
+            statsToDate = if (range == "custom") _uiState.value.statsToDate else null
+        )
+        loadFeedStats()
+    }
+
+    fun selectCustomDateRange(fromIso: String, toIso: String) {
+        _uiState.value = _uiState.value.copy(
+            statsRange = "custom",
+            statsFromDate = fromIso,
+            statsToDate = toIso
+        )
+        loadFeedStats()
+    }
+
+    fun loadFeedStats(silent: Boolean = false) {
+        val state = _uiState.value
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.value = _uiState.value.copy(statsLoading = true, statsError = null)
+            }
+            try {
+                val stats = exceptionUsersApi.getFeedStats(
+                    range = state.statsRange,
+                    from = state.statsFromDate,
+                    to = state.statsToDate
+                )
+                _uiState.value = _uiState.value.copy(
+                    feedStats = stats,
+                    statsLoading = false,
+                    statsError = null
+                )
+            } catch (e: Exception) {
+                if (!silent || _uiState.value.feedStats == null) {
+                    _uiState.value = _uiState.value.copy(
+                        statsLoading = false,
+                        statsError = e.message ?: "Failed to load request statistics"
+                    )
+                }
+            }
+        }
     }
 
     private fun loadDevices(page: Int) {

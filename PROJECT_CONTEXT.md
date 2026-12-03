@@ -1,8 +1,8 @@
 # FeedPilot Project Context
 
 Reviewed against repository source: 2026-12-03.
-Baseline commit: `0e2d516` (chore(release): bump version to v2.0.135 [skip ci]).
-Validated with `.NET 10` backend build (`--no-restore`) and `FeedPilot.BridgeChecks` (21/21 pass); Android `testDebugUnitTest` did not complete in the sandbox.
+Baseline commit: `a5809a2` (chore(release): bump version to v2.0.139 [skip ci]) + local private-profile bridge handling.
+Validated with `.NET 10` backend build (`--no-restore`) and `FeedPilot.BridgeChecks` (28/28 pass); Android unit tests were not re-run after merge in the offline sandbox.
 
 ## Purpose and scope
 
@@ -192,8 +192,8 @@ Source wins over older prose. Known discrepancies in existing documents:
 
 Verification status (2026-12-03):
 - Backend: `dotnet build backend\FeedPilot.sln --no-restore` built successfully with 0 errors (`net10.0`).
-- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks` executed 21/21 PASS across all scenarios.
-- Android Unit Tests: `gradlew.bat testDebugUnitTest` stalled/did not complete in the offline sandbox during this review.
+- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks` passed all 28/28 checks (including `private profile preserves counts and skips failover`).
+- Android Unit Tests: `gradlew.bat testDebugUnitTest` was not completed in the offline sandbox; `v2.0.139` (`a5809a2`) was previously verified on JVM 17 before local `FeedBridgeRunner.kt` private-profile edits.
 
 ## Where to start for future changes
 
