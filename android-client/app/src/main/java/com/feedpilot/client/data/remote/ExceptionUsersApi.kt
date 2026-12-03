@@ -158,6 +158,25 @@ data class PoolSessionCheckResponse(
     val error: String? = null
 )
 
+@Serializable
+data class PoolSessionCookieDto(
+    val name: String = "",
+    val value: String = "",
+    val domain: String? = null,
+    val path: String? = null,
+    val secure: Boolean = true,
+    val httpOnly: Boolean = false
+)
+
+@Serializable
+data class PoolSessionCookiesResponse(
+    val success: Boolean = false,
+    val sessionId: String? = null,
+    val dsUserId: String? = null,
+    val cookies: List<PoolSessionCookieDto> = emptyList(),
+    val error: String? = null
+)
+
 interface ExceptionUsersApi {
     // Never send `username` on this GET: GetIGFeed treats that as registration.
     @GET("api/exception-users")
@@ -213,6 +232,12 @@ interface ExceptionUsersApi {
         @Header("X-Admin-Token") token: String,
         @Path("id") id: String
     ): PoolSessionMutationResponse
+
+    @GET("admin/sessions/{id}/cookies")
+    suspend fun getPoolSessionCookies(
+        @Header("X-Admin-Token") token: String,
+        @Path("id") id: String
+    ): PoolSessionCookiesResponse
 
     @GET("admin/instagram/check-session")
     suspend fun checkPoolSession(

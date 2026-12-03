@@ -145,6 +145,9 @@ fun DevicesScreen(
                     onUpdateSession = viewModel::updatePoolSession,
                     onDeleteSession = viewModel::deletePoolSession,
                     onCheckSession = viewModel::checkPoolSession,
+                    onViewSession = viewModel::openPoolSessionViewer,
+                    onCloseViewer = viewModel::closePoolSessionViewer,
+                    onSaveWebViewSession = viewModel::savePoolWebViewSession,
                     onDismissMessage = viewModel::clearPoolStatusMessage,
                     modifier = Modifier.weight(1f)
                 )

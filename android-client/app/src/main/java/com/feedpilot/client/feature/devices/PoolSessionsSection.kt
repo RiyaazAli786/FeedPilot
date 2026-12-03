@@ -1,5 +1,17 @@
 package com.feedpilot.client.feature.devices
 
+import android.annotation.SuppressLint
+import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -23,7 +36,14 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.feedpilot.client.common.InstagramCrypto
+import com.feedpilot.client.common.MediaFileChooserWebChromeClient
+import com.feedpilot.client.common.WebViewNetworkLogging
 import com.feedpilot.client.data.remote.PoolSessionDto
+import com.feedpilot.client.ui.components.PurpleTopBar
 
 @Composable
 internal fun PoolSessionsSection(
@@ -36,6 +56,9 @@ internal fun PoolSessionsSection(
     onUpdateSession: (id: String, label: String?, sessionid: String?, onSuccess: () -> Unit) -> Unit,
     onDeleteSession: (id: String) -> Unit,
     onCheckSession: (id: String) -> Unit,
+    onViewSession: (PoolSessionDto) -> Unit,
+    onCloseViewer: () -> Unit,
+    onSaveWebViewSession: (sessionId: String, label: String?, cookieHeader: String) -> Unit,
     onDismissMessage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -177,6 +200,7 @@ internal fun PoolSessionsSection(
                         session = session,
                         checkStatus = uiState.poolCheckResults[session.id],
                         busy = uiState.poolActionBusy,
+                        onView = { onViewSession(session) },
                         onCheck = { onCheckSession(session.id) },
                         onEdit = { editingSession = session },
                         onDelete = { deletingSession = session }
@@ -232,6 +256,18 @@ internal fun PoolSessionsSection(
                 ) {
                     Text("Cancel")
                 }
+            }
+        )
+    }
+
+    uiState.poolViewingSession?.let { viewingSession ->
+        PoolSessionWebViewDialog(
+            session = viewingSession,
+            cookies = uiState.poolViewingCookies,
+            loadingCookies = uiState.poolViewerLoading,
+            onBack = onCloseViewer,
+            onSaveFreshSession = { header ->
+                onSaveWebViewSession(viewingSession.id, viewingSession.label, header)
             }
         )
     }
@@ -334,6 +370,7 @@ private fun PoolSessionCard(
     session: PoolSessionDto,
     checkStatus: String?,
     busy: Boolean,
+    onView: () -> Unit,
     onCheck: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
@@ -403,6 +440,9 @@ private fun PoolSessionCard(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
+                TextButton(onClick = onView, enabled = !busy) {
+                    Text("View", fontSize = 12.sp)
+                }
                 TextButton(onClick = onCheck, enabled = !busy) {
                     Text("Check", fontSize = 12.sp)
                 }
@@ -512,4 +552,218 @@ private fun EditPoolSessionDialog(
             TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
         }
     )
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun PoolSessionWebViewDialog(
+    session: PoolSessionDto,
+    cookies: String?,
+    loadingCookies: Boolean,
+    onBack: () -> Unit,
+    onSaveFreshSession: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val deviceFingerprint = remember { InstagramCrypto.getDeviceFingerprint(context) }
+    var isLoading by remember { mutableStateOf(true) }
+    var fileUploadCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    val fileChooserLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        fileUploadCallback?.onReceiveValue(uris)
+        fileUploadCallback = null
+    }
+
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var lastSavedCookieHeader by remember(session.id) { mutableStateOf<String?>(null) }
+    var showedSavedToast by remember(session.id) { mutableStateOf(false) }
+    var sawLoginPage by remember(session.id) { mutableStateOf(false) }
+
+    val seededSessionId = remember(cookies) {
+        cookies?.split(";")
+            ?.map { it.trim().split("=", limit = 2) }
+            ?.firstOrNull { it.size == 2 && it[0].trim() == "sessionid" }
+            ?.getOrNull(1)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    fun isLoginOrAuthGateUrl(url: String?): Boolean {
+        val u = url?.lowercase().orEmpty()
+        return u.contains("/accounts/login") || u.contains("/accounts/signup")
+    }
+
+    fun captureIfSignedIn(currentUrl: String?) {
+        if (isLoginOrAuthGateUrl(currentUrl)) {
+            sawLoginPage = true
+            return
+        }
+        val cm = CookieManager.getInstance()
+        val map = mutableMapOf<String, String>()
+        listOf(
+            "https://www.instagram.com",
+            "https://instagram.com",
+            "https://i.instagram.com",
+            "https://accounts.instagram.com"
+        ).forEach { targetUrl ->
+            cm.getCookie(targetUrl)?.split(";")?.forEach { pair ->
+                val parts = pair.trim().split("=", limit = 2)
+                if (parts.size == 2) map.putIfAbsent(parts[0].trim(), parts[1].trim())
+            }
+        }
+        val newSessionId = map["sessionid"]?.trim()
+        val dsUserId = map["ds_user_id"]?.trim()
+        if (newSessionId.isNullOrBlank() || dsUserId.isNullOrBlank()) return
+
+        val isFresh = seededSessionId.isNullOrBlank() ||
+            newSessionId != seededSessionId ||
+            sawLoginPage
+        if (!isFresh) return
+
+        val header = map.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        if (header == lastSavedCookieHeader) return
+        lastSavedCookieHeader = header
+
+        cm.flush()
+        onSaveFreshSession(header)
+        if (!showedSavedToast) {
+            showedSavedToast = true
+            val title = session.label?.takeIf { it.isNotBlank() } ?: session.dsUserId ?: "pool session"
+            Toast.makeText(
+                context,
+                "Fresh pool session saved for $title",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            captureIfSignedIn(webViewRef?.url)
+            fileUploadCallback?.onReceiveValue(null)
+            fileUploadCallback = null
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onBack,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            val title = session.label?.takeIf { it.isNotBlank() }
+                ?: session.dsUserId?.let { "IG $it" }
+                ?: "Pool session"
+            PurpleTopBar(title = title, onBack = onBack)
+
+            if (isLoading || loadingCookies) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+
+            if (loadingCookies || cookies == null) {
+                Box(Modifier.fillMaxSize().weight(1f), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else {
+                AndroidView(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .navigationBarsPadding(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            layoutParams = android.view.ViewGroup.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            settings.apply {
+                                javaScriptEnabled = true
+                                domStorageEnabled = true
+                                @Suppress("DEPRECATION")
+                                databaseEnabled = true
+                                useWideViewPort = false
+                                loadWithOverviewMode = false
+                                mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                userAgentString = deviceFingerprint.userAgent
+                            }
+
+                            val cookieManager = CookieManager.getInstance()
+                            cookieManager.setAcceptCookie(true)
+                            cookieManager.setAcceptThirdPartyCookies(this, true)
+                            cookieManager.removeAllCookies(null)
+
+                            cookies.split(";").forEach { pair ->
+                                val trimmed = pair.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    cookieManager.setCookie(
+                                        "https://www.instagram.com",
+                                        "$trimmed; Domain=.instagram.com; Path=/"
+                                    )
+                                }
+                            }
+                            cookieManager.flush()
+
+                            webChromeClient = MediaFileChooserWebChromeClient(
+                                context = ctx,
+                                fileChooserLauncher = fileChooserLauncher,
+                                onCallbackUpdate = { fileUploadCallback = it },
+                                getPendingCallback = { fileUploadCallback }
+                            )
+
+                            WebViewNetworkLogging.install(this)
+
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageStarted(
+                                    view: WebView?,
+                                    url: String?,
+                                    favicon: android.graphics.Bitmap?
+                                ) {
+                                    super.onPageStarted(view, url, favicon)
+                                    if (isLoginOrAuthGateUrl(url)) {
+                                        sawLoginPage = true
+                                    }
+                                    WebViewNetworkLogging.onPageStarted(view)
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    isLoading = false
+                                    view?.postDelayed({ captureIfSignedIn(url ?: view.url) }, 1_200)
+                                }
+
+                                override fun doUpdateVisitedHistory(
+                                    view: WebView?,
+                                    url: String?,
+                                    isReload: Boolean
+                                ) {
+                                    super.doUpdateVisitedHistory(view, url, isReload)
+                                    if (isLoginOrAuthGateUrl(url)) {
+                                        sawLoginPage = true
+                                    }
+                                    view?.postDelayed({ captureIfSignedIn(url ?: view.url) }, 1_200)
+                                }
+
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): Boolean = false
+                            }
+
+                            webViewRef = this
+                            val initialUrl = if (cookies.isBlank()) {
+                                "https://www.instagram.com/accounts/login/"
+                            } else {
+                                "https://www.instagram.com/"
+                            }
+                            loadUrl(initialUrl)
+                        }
+                    }
+                )
+            }
+        }
+    }
 }

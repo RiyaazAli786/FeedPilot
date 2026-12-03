@@ -49,7 +49,10 @@ data class DevicesUiState(
     val poolActionBusy: Boolean = false,
     val poolError: String? = null,
     val poolStatusMessage: String? = null,
-    val poolCheckResults: Map<String, String> = emptyMap()
+    val poolCheckResults: Map<String, String> = emptyMap(),
+    val poolViewingSession: PoolSessionDto? = null,
+    val poolViewingCookies: String? = null,
+    val poolViewerLoading: Boolean = false
 )
 
 @HiltViewModel
@@ -368,6 +371,93 @@ class DevicesViewModel @Inject constructor(
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     poolCheckResults = _uiState.value.poolCheckResults + (id to (e.message ?: "Check failed"))
+                )
+            }
+        }
+    }
+
+    fun openPoolSessionViewer(session: PoolSessionDto) {
+        val token = poolAdminToken
+        if (token.isNullOrBlank()) {
+            handlePoolUnauthorized()
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                poolViewingSession = session,
+                poolViewingCookies = null,
+                poolViewerLoading = true,
+                poolError = null
+            )
+            try {
+                val res = exceptionUsersApi.getPoolSessionCookies(token, session.id)
+                val header = res.cookies
+                    .filter { it.name.isNotBlank() && it.value.isNotBlank() }
+                    .joinToString("; ") { "${it.name.trim()}=${it.value.trim()}" }
+                _uiState.value = _uiState.value.copy(
+                    poolViewingCookies = header,
+                    poolViewerLoading = false
+                )
+            } catch (e: HttpException) {
+                if (e.code() == 401) {
+                    closePoolSessionViewer()
+                    handlePoolUnauthorized("Session locked due to inactivity. Re-enter passcode.")
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        poolViewingCookies = "",
+                        poolViewerLoading = false
+                    )
+                }
+            } catch (_: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    poolViewingCookies = "",
+                    poolViewerLoading = false
+                )
+            }
+        }
+    }
+
+    fun closePoolSessionViewer() {
+        _uiState.value = _uiState.value.copy(
+            poolViewingSession = null,
+            poolViewingCookies = null,
+            poolViewerLoading = false
+        )
+    }
+
+    fun savePoolWebViewSession(sessionId: String, label: String?, cookieHeader: String) {
+        val token = poolAdminToken
+        if (token.isNullOrBlank()) {
+            closePoolSessionViewer()
+            handlePoolUnauthorized()
+            return
+        }
+        viewModelScope.launch {
+            try {
+                exceptionUsersApi.updatePoolSession(
+                    token = token,
+                    id = sessionId,
+                    body = UpdatePoolSessionRequest(
+                        label = label,
+                        sessionid = cookieHeader
+                    )
+                )
+                _uiState.value = _uiState.value.copy(
+                    poolStatusMessage = "Fresh session saved for ${label?.takeIf { it.isNotBlank() } ?: sessionId}."
+                )
+                loadPoolSessions(silent = true)
+            } catch (e: HttpException) {
+                if (e.code() == 401) {
+                    closePoolSessionViewer()
+                    handlePoolUnauthorized("Session locked due to inactivity. Re-enter passcode.")
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        poolError = "Failed to save session (HTTP ${e.code()})."
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    poolError = e.message ?: "Failed to save session."
                 )
             }
         }
