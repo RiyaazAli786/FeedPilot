@@ -73,13 +73,25 @@ fun DevicesScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (selectedSection == 0) "Registered Devices" else "Request Statistics",
+                    text = when (selectedSection) {
+                        0 -> "Registered Devices"
+                        1 -> "Request Statistics"
+                        else -> "Pool Sessions"
+                    },
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
 
-                IconButton(onClick = viewModel::refresh) {
+                IconButton(
+                    onClick = {
+                        if (selectedSection == 2) {
+                            if (uiState.poolUnlocked) viewModel.loadPoolSessions()
+                        } else {
+                            viewModel.refresh()
+                        }
+                    }
+                ) {
                     Icon(
                         Icons.Filled.Refresh,
                         contentDescription = "Refresh",
@@ -94,26 +106,49 @@ fun DevicesScreen(
                 SegmentedButton(
                     selected = selectedSection == 0,
                     onClick = { selectedSection = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3)
                 ) {
-                    Text("Devices (${uiState.total})", fontSize = 12.sp)
+                    Text("Devices (${uiState.total})", fontSize = 11.sp, maxLines = 1)
                 }
                 SegmentedButton(
                     selected = selectedSection == 1,
                     onClick = { selectedSection = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3)
                 ) {
                     val reqTotal = uiState.feedStats?.overall?.total
                     Text(
-                        if (reqTotal != null) "Statistics ($reqTotal)" else "Statistics",
-                        fontSize = 12.sp
+                        if (reqTotal != null) "Stats ($reqTotal)" else "Stats",
+                        fontSize = 11.sp,
+                        maxLines = 1
                     )
+                }
+                SegmentedButton(
+                    selected = selectedSection == 2,
+                    onClick = { selectedSection = 2 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
+                ) {
+                    val poolLabel = if (uiState.poolUnlocked) "Pool (${uiState.poolSessions.size})" else "Pool"
+                    Text(poolLabel, fontSize = 11.sp, maxLines = 1)
                 }
             }
 
             Spacer(Modifier.height(10.dp))
 
-            if (selectedSection == 1) {
+            if (selectedSection == 2) {
+                PoolSessionsSection(
+                    uiState = uiState,
+                    onUnlock = viewModel::unlockPool,
+                    onLock = viewModel::lockPool,
+                    onSearchChanged = viewModel::onPoolSearchChanged,
+                    onRefresh = { viewModel.loadPoolSessions() },
+                    onAddSession = viewModel::addPoolSessions,
+                    onUpdateSession = viewModel::updatePoolSession,
+                    onDeleteSession = viewModel::deletePoolSession,
+                    onCheckSession = viewModel::checkPoolSession,
+                    onDismissMessage = viewModel::clearPoolStatusMessage,
+                    modifier = Modifier.weight(1f)
+                )
+            } else if (selectedSection == 1) {
                 RequestStatsContent(
                     stats = uiState.feedStats,
                     selectedRange = uiState.statsRange,

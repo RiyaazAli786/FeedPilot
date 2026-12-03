@@ -3,8 +3,13 @@ package com.feedpilot.client.feature.devices
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.feedpilot.client.common.Resource
+import com.feedpilot.client.data.remote.AddPoolSessionItem
+import com.feedpilot.client.data.remote.AddPoolSessionsRequest
 import com.feedpilot.client.data.remote.ExceptionUsersApi
 import com.feedpilot.client.data.remote.FeedStatsResponse
+import com.feedpilot.client.data.remote.PoolAdminLoginRequest
+import com.feedpilot.client.data.remote.PoolSessionDto
+import com.feedpilot.client.data.remote.UpdatePoolSessionRequest
 import com.feedpilot.client.data.remote.dto.DeviceListItemDto
 import com.feedpilot.client.data.remote.dto.PagedDevicesDto
 import com.feedpilot.client.data.repository.DeviceRepository
@@ -15,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 import javax.inject.Inject
 
 data class DevicesUiState(
@@ -33,7 +39,17 @@ data class DevicesUiState(
     val statsError: String? = null,
     val statsRange: String = "all",
     val statsFromDate: String? = null,
-    val statsToDate: String? = null
+    val statsToDate: String? = null,
+    val poolUnlocked: Boolean = false,
+    val poolUnlocking: Boolean = false,
+    val poolAuthError: String? = null,
+    val poolSessions: List<PoolSessionDto> = emptyList(),
+    val poolSearchQuery: String = "",
+    val poolLoading: Boolean = false,
+    val poolActionBusy: Boolean = false,
+    val poolError: String? = null,
+    val poolStatusMessage: String? = null,
+    val poolCheckResults: Map<String, String> = emptyMap()
 )
 
 @HiltViewModel
@@ -46,6 +62,8 @@ class DevicesViewModel @Inject constructor(
     val uiState: StateFlow<DevicesUiState> = _uiState.asStateFlow()
 
     private var debounceJob: Job? = null
+    // Kept strictly in memory so a killed/backgrounded session requires re-entering the passcode.
+    private var poolAdminToken: String? = null
 
     init {
         loadDevices(page = 1)
@@ -87,6 +105,283 @@ class DevicesViewModel @Inject constructor(
     fun refresh() {
         loadDevices(page = _uiState.value.page)
         loadFeedStats()
+        if (_uiState.value.poolUnlocked) {
+            loadPoolSessions(silent = true)
+        }
+    }
+
+    fun unlockPool(passcode: String) {
+        val clean = passcode.trim()
+        if (clean.isBlank()) {
+            _uiState.value = _uiState.value.copy(poolAuthError = "Enter admin dashboard passcode.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(poolUnlocking = true, poolAuthError = null)
+            try {
+                val res = exceptionUsersApi.loginPoolAdmin(PoolAdminLoginRequest(clean))
+                val token = res.token?.takeIf { res.success && it.isNotBlank() }
+                if (token == null) {
+                    _uiState.value = _uiState.value.copy(
+                        poolUnlocking = false,
+                        poolAuthError = res.error ?: "Incorrect passcode."
+                    )
+                    return@launch
+                }
+                poolAdminToken = token
+                _uiState.value = _uiState.value.copy(
+                    poolUnlocked = true,
+                    poolUnlocking = false,
+                    poolAuthError = null,
+                    poolError = null
+                )
+                loadPoolSessions()
+            } catch (e: HttpException) {
+                val msg = when (e.code()) {
+                    401 -> "Incorrect passcode."
+                    503 -> "Admin passcode is not configured on server."
+                    else -> "Unlock failed (HTTP ${e.code()})."
+                }
+                _uiState.value = _uiState.value.copy(poolUnlocking = false, poolAuthError = msg)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    poolUnlocking = false,
+                    poolAuthError = e.message ?: "Network error while unlocking."
+                )
+            }
+        }
+    }
+
+    fun lockPool() {
+        val token = poolAdminToken
+        poolAdminToken = null
+        _uiState.value = _uiState.value.copy(
+            poolUnlocked = false,
+            poolSessions = emptyList(),
+            poolCheckResults = emptyMap(),
+            poolAuthError = null,
+            poolError = null,
+            poolStatusMessage = null
+        )
+        if (!token.isNullOrBlank()) {
+            viewModelScope.launch {
+                runCatching { exceptionUsersApi.logoutPoolAdmin(token) }
+            }
+        }
+    }
+
+    fun onPoolSearchChanged(query: String) {
+        _uiState.value = _uiState.value.copy(poolSearchQuery = query)
+    }
+
+    fun clearPoolStatusMessage() {
+        _uiState.value = _uiState.value.copy(poolStatusMessage = null, poolError = null)
+    }
+
+    fun loadPoolSessions(silent: Boolean = false) {
+        val token = poolAdminToken
+        if (token.isNullOrBlank()) {
+            handlePoolUnauthorized()
+            return
+        }
+        viewModelScope.launch {
+            if (!silent) {
+                _uiState.value = _uiState.value.copy(poolLoading = true, poolError = null)
+            }
+            try {
+                val res = exceptionUsersApi.listPoolSessions(token)
+                _uiState.value = _uiState.value.copy(
+                    poolSessions = res.sessions,
+                    poolLoading = false,
+                    poolError = null
+                )
+            } catch (e: HttpException) {
+                if (e.code() == 401) {
+                    handlePoolUnauthorized("Session locked due to inactivity. Re-enter passcode.")
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        poolLoading = false,
+                        poolError = "Failed to load pool sessions (HTTP ${e.code()})."
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    poolLoading = false,
+                    poolError = e.message ?: "Failed to load pool sessions."
+                )
+            }
+        }
+    }
+
+    fun addPoolSessions(label: String?, rawInput: String, onSuccess: () -> Unit) {
+        val token = poolAdminToken
+        if (token.isNullOrBlank()) {
+            handlePoolUnauthorized()
+            return
+        }
+        val trimmed = rawInput.trim()
+        if (trimmed.isBlank()) {
+            _uiState.value = _uiState.value.copy(poolError = "Paste a sessionid or cookie string.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(poolActionBusy = true, poolError = null, poolStatusMessage = null)
+            try {
+                val cleanLabel = label?.trim()?.takeIf { it.isNotBlank() }
+                val body = if (trimmed.contains("\n") && cleanLabel == null) {
+                    AddPoolSessionsRequest(raw = trimmed)
+                } else {
+                    AddPoolSessionsRequest(sessions = listOf(AddPoolSessionItem(label = cleanLabel, sessionid = trimmed)))
+                }
+                val res = exceptionUsersApi.addPoolSessions(token, body)
+                _uiState.value = _uiState.value.copy(
+                    poolActionBusy = false,
+                    poolStatusMessage = "Added ${res.added} session(s) (skipped ${res.skipped})."
+                )
+                onSuccess()
+                loadPoolSessions(silent = true)
+            } catch (e: HttpException) {
+                if (e.code() == 401) {
+                    handlePoolUnauthorized("Session locked due to inactivity. Re-enter passcode.")
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        poolActionBusy = false,
+                        poolError = "Failed to add session (HTTP ${e.code()})."
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    poolActionBusy = false,
+                    poolError = e.message ?: "Failed to add session."
+                )
+            }
+        }
+    }
+
+    fun updatePoolSession(id: String, label: String?, sessionid: String?, onSuccess: () -> Unit) {
+        val token = poolAdminToken
+        if (token.isNullOrBlank()) {
+            handlePoolUnauthorized()
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(poolActionBusy = true, poolError = null, poolStatusMessage = null)
+            try {
+                exceptionUsersApi.updatePoolSession(
+                    token = token,
+                    id = id,
+                    body = UpdatePoolSessionRequest(
+                        label = label?.trim(),
+                        sessionid = sessionid?.trim()?.takeIf { it.isNotBlank() }
+                    )
+                )
+                _uiState.value = _uiState.value.copy(
+                    poolActionBusy = false,
+                    poolStatusMessage = "Pool session updated."
+                )
+                onSuccess()
+                loadPoolSessions(silent = true)
+            } catch (e: HttpException) {
+                if (e.code() == 401) {
+                    handlePoolUnauthorized("Session locked due to inactivity. Re-enter passcode.")
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        poolActionBusy = false,
+                        poolError = "Failed to update session (HTTP ${e.code()})."
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    poolActionBusy = false,
+                    poolError = e.message ?: "Failed to update session."
+                )
+            }
+        }
+    }
+
+    fun deletePoolSession(id: String) {
+        val token = poolAdminToken
+        if (token.isNullOrBlank()) {
+            handlePoolUnauthorized()
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(poolActionBusy = true, poolError = null, poolStatusMessage = null)
+            try {
+                exceptionUsersApi.deletePoolSession(token, id)
+                _uiState.value = _uiState.value.copy(
+                    poolActionBusy = false,
+                    poolStatusMessage = "Session removed from pool."
+                )
+                loadPoolSessions(silent = true)
+            } catch (e: HttpException) {
+                if (e.code() == 401) {
+                    handlePoolUnauthorized("Session locked due to inactivity. Re-enter passcode.")
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        poolActionBusy = false,
+                        poolError = "Failed to delete session (HTTP ${e.code()})."
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    poolActionBusy = false,
+                    poolError = e.message ?: "Failed to delete session."
+                )
+            }
+        }
+    }
+
+    fun checkPoolSession(id: String) {
+        val token = poolAdminToken
+        if (token.isNullOrBlank()) {
+            handlePoolUnauthorized()
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                poolCheckResults = _uiState.value.poolCheckResults + (id to "Checking...")
+            )
+            try {
+                val res = exceptionUsersApi.checkPoolSession(token, id)
+                val isOk = res.valid == true || res.ok == true || (res.success && res.error.isNullOrBlank())
+                val statusText = when {
+                    isOk -> buildString {
+                        append("Valid")
+                        if (!res.username.isNullOrBlank()) append(" (@${res.username})")
+                    }
+                    !res.status.isNullOrBlank() -> res.status
+                    !res.error.isNullOrBlank() -> res.error
+                    else -> "Invalid"
+                }
+                _uiState.value = _uiState.value.copy(
+                    poolCheckResults = _uiState.value.poolCheckResults + (id to statusText)
+                )
+            } catch (e: HttpException) {
+                if (e.code() == 401) {
+                    handlePoolUnauthorized("Session locked due to inactivity. Re-enter passcode.")
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        poolCheckResults = _uiState.value.poolCheckResults + (id to "HTTP ${e.code()}")
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    poolCheckResults = _uiState.value.poolCheckResults + (id to (e.message ?: "Check failed"))
+                )
+            }
+        }
+    }
+
+    private fun handlePoolUnauthorized(message: String = "Enter admin dashboard passcode.") {
+        poolAdminToken = null
+        _uiState.value = _uiState.value.copy(
+            poolUnlocked = false,
+            poolLoading = false,
+            poolActionBusy = false,
+            poolSessions = emptyList(),
+            poolAuthError = message
+        )
     }
 
     fun selectStatsRange(range: String) {
