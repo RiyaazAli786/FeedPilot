@@ -205,7 +205,7 @@ internal static class FailoverChecks
         }
 
         var result = await resultTask;
-        Assert(!result.Success && result.Code == "IG_PRIVATE_PROFILE", "private profile returns IG_PRIVATE_PROFILE");
+        Assert(result.Success && result.Code == "IG_PRIVATE_PROFILE", "private profile returns success with IG_PRIVATE_PROFILE");
         Assert(result.Data is not null, "private profile preserves profile data");
         var dataJson = JsonSerializer.SerializeToElement(result.Data);
         Assert(dataJson.GetProperty("profile").GetProperty("isPrivate").GetBoolean(), "profile.isPrivate is true");

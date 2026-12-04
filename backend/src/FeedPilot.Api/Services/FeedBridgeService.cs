@@ -355,7 +355,7 @@ public class FeedBridgeService : IFeedBridgeService
                 object? privateData = string.IsNullOrWhiteSpace(job.ResponseJson) ? null
                     : JsonSerializer.Deserialize<object>(job.ResponseJson, JsonOptions);
                 return new BridgeFeedResponse(
-                    false,
+                    true,
                     "android-device",
                     job.Id,
                     job.AssignedDeviceId,
