@@ -1,8 +1,8 @@
 # FeedPilot Project Context
 
-Reviewed against repository source: 2026-12-03.
-Baseline commit: `a5809a2` (chore(release): bump version to v2.0.139 [skip ci]) + local private-profile bridge handling.
-Validated with `.NET 10` backend build (`--no-restore`) and `FeedPilot.BridgeChecks` (28/28 pass); Android unit tests were not re-run after merge in the offline sandbox.
+Reviewed against repository source: 2026-12-04.
+Baseline commit: `45dffc4` (`v2.0.142`, build `144`).
+Validated with `.NET 10` backend build, `FeedPilot.BridgeChecks`, and Android `testDebugUnitTest` on JVM 17 (Gradle 8.13).
 
 ## Purpose and scope
 
@@ -190,10 +190,10 @@ Source wins over older prose. Known discrepancies in existing documents:
 - The performance plan describes missing Room indexes; indexes are now present. Reassess each proposed improvement against current code.
 - Earlier context lists `Implementation.md` and a `scripts/` diagnostic file that were absent from the inspected source inventory.
 
-Verification status (2026-12-03):
-- Backend: `dotnet build backend\FeedPilot.sln --no-restore` built successfully with 0 errors (`net10.0`).
-- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks` passed all 28/28 checks (including `private profile preserves counts and skips failover`).
-- Android Unit Tests: `gradlew.bat testDebugUnitTest` was not completed in the offline sandbox; `v2.0.139` (`a5809a2`) was previously verified on JVM 17 before local `FeedBridgeRunner.kt` private-profile edits.
+Verification status (2026-12-04):
+- Backend: `dotnet build backend\FeedPilot.sln` built successfully with 0 errors (`net10.0`).
+- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks` passed selection and multi-device round-robin checks; `timeout releases account locks` failed (`FailoverChecks.cs:line 232`).
+- Android Unit Tests: `gradlew.bat testDebugUnitTest` passed (`BUILD SUCCESSFUL`).
 
 ## Where to start for future changes
 
