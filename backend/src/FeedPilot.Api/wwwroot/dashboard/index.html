@@ -8,24 +8,36 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <style>
     :root {
-      --bg: #f4f4f7;
-      --surface: #fff;
-      --border: #e5e5ea;
-      --text: #17171c;
-      --muted: #6a6a73;
+      --bg: #f4f6fa;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
       --brand: #f5a524;
-      --danger: #d92d20;
-      --ok: #12b76a;
-      --info: #2e90fa;
+      --brand-soft: rgba(245, 165, 36, 0.14);
+      --danger: #e11d48;
+      --ok: #10b981;
+      --info: #0ea5e9;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
     }
 
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #0f0f12;
-        --surface: #1a1a1f;
-        --border: #2a2a31;
-        --text: #f2f2f5;
-        --muted: #9a9aa4;
+        --bg: #090b10;
+        --surface: #11151e;
+        --surface-2: #171c28;
+        --border: rgba(255, 255, 255, 0.08);
+        --text: #f3f5f9;
+        --muted: #8e97aa;
+        --brand: #f5a524;
+        --brand-soft: rgba(245, 165, 36, 0.15);
+        --danger: #f43f5e;
+        --ok: #10b981;
+        --info: #38bdf8;
+        --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+        --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45);
       }
     }
 
@@ -41,7 +53,9 @@
     body {
       margin: 0;
       font: 14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
+      background:
+        radial-gradient(1200px 420px at 50% -120px, rgba(245, 165, 36, 0.07), transparent 70%),
+        var(--bg);
       color: var(--text);
       display: flex;
       flex-direction: column;
@@ -54,9 +68,10 @@
       display: flex;
       align-items: center;
       gap: 12px;
-      padding: 16px 20px;
+      padding: 12px 18px;
       background: var(--surface);
       border-bottom: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
       flex-wrap: wrap;
       flex: 0 0 auto;
       position: sticky;
@@ -64,21 +79,150 @@
       z-index: 30;
     }
 
+    .hamburger-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      border-radius: 9px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+
+    .hamburger-btn:hover {
+      border-color: var(--brand);
+      color: var(--brand);
+    }
+
     h1 {
       font-size: 17px;
       margin: 0;
       font-weight: 700;
+      letter-spacing: -0.01em;
     }
 
     .grow {
       flex: 1;
     }
 
-    /* main no longer scrolls itself — it just stacks the pinned toolbar (stats + tab bar +
-     filters) above the one true scroll container, .dashboard-content, so stats/tabs/filters
-     stay in view exactly like header does while only the table/panel content scrolls under it. */
+    /* Workspace shell: left hamburger sidebar + right main panel */
+    .app-shell {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .sidebar {
+      width: 236px;
+      flex: 0 0 236px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 12px 10px;
+      overflow-y: auto;
+      transition: width 0.2s ease, flex-basis 0.2s ease, transform 0.22s ease;
+      z-index: 25;
+    }
+
+    .sidebar-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      padding: 4px 10px 8px 10px;
+    }
+
+    .sidebar-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .sidebar-nav button {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-weight: 500;
+      font-size: 13.5px;
+      color: var(--muted);
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .sidebar-nav button[hidden] {
+      display: none;
+    }
+
+    .sidebar-nav button svg {
+      width: 17px;
+      height: 17px;
+      flex: 0 0 17px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      opacity: 0.85;
+    }
+
+    .sidebar-nav button:hover {
+      color: var(--text);
+      background: var(--surface-2);
+    }
+
+    .sidebar-nav button.primary {
+      background: var(--brand-soft);
+      border-color: rgba(245, 165, 36, 0.32);
+      color: var(--brand);
+      font-weight: 600;
+      box-shadow: inset 3px 0 0 var(--brand);
+    }
+
+    .sidebar-nav button.primary svg {
+      opacity: 1;
+      stroke: var(--brand);
+    }
+
+    body.sidebar-collapsed .sidebar {
+      width: 64px;
+      flex-basis: 64px;
+      padding: 12px 8px;
+    }
+
+    body.sidebar-collapsed .sidebar-label,
+    body.sidebar-collapsed .sidebar-nav button span {
+      display: none;
+    }
+
+    body.sidebar-collapsed .sidebar-nav button {
+      justify-content: center;
+      padding: 10px;
+    }
+
+    .sidebar-backdrop {
+      display: none;
+    }
+
+    /* main no longer scrolls itself — it just stacks the pinned toolbar (stats + global filters +
+     per-tab filters) above the one true scroll container, .dashboard-content. */
     main {
       flex: 1 1 auto;
+      min-width: 0;
       min-height: 0;
       display: flex;
       flex-direction: column;
@@ -130,8 +274,9 @@
     .stat {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 8px 12px;
+      border-radius: 12px;
+      padding: 10px 14px;
+      box-shadow: var(--shadow-sm);
     }
 
     .stat b {
@@ -217,52 +362,20 @@
       margin-bottom: 14px;
     }
 
-    /* Tab navigation, not a row of equal-weight action buttons — an underline on the active tab
-     instead of a solid fill, sitting on the one line that separates the stat tiles above from
-     the (per-tab) filters below, is what makes this read as "you are here" rather than adding a
-     third dense row on top of the stats and the Orders-only filter row beneath it. */
+    /* Global app/device filters bar above per-tab filters */
     .tab-bar {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 2px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 14px;
+      gap: 8px;
+      margin-bottom: 10px;
     }
 
-    .tab-bar button {
-      background: transparent;
-      border: none;
-      border-bottom: 2px solid transparent;
-      border-radius: 6px 6px 0 0;
-      padding: 9px 12px;
-      margin-bottom: -1px;
-      font-weight: 500;
-      color: var(--muted);
-    }
-
-    .tab-bar button:hover {
-      color: var(--text);
-      background: var(--surface);
-    }
-
-    .tab-bar button.primary {
-      background: transparent;
-      color: var(--text);
-      font-weight: 700;
-      border-bottom-color: var(--brand);
-    }
-
-    /* The app/device filters apply globally across tabs (not just Orders), so they live inside
-     the tab bar itself rather than the Orders-only filter row below — pushed to the far end and
-     visually set apart with a divider so they don't read as more tabs. */
     .tab-bar-filters {
       display: flex;
       align-items: center;
       gap: 8px;
-      margin-left: auto;
-      padding: 6px 0 6px 12px;
-      border-left: 1px solid var(--border);
+      flex-wrap: wrap;
     }
 
     input,
@@ -271,21 +384,33 @@
     button {
       font: inherit;
       color: var(--text);
-      background: var(--surface);
+      background: var(--surface-2);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 7px 10px;
+      border-radius: 9px;
+      padding: 7px 11px;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+      outline: none;
+      border-color: var(--brand);
     }
 
     button {
       cursor: pointer;
     }
 
+    button:hover:not(:disabled) {
+      border-color: rgba(245, 165, 36, 0.45);
+    }
+
     button.primary {
-      background: var(--brand);
-      border-color: var(--brand);
-      color: #17171c;
-      font-weight: 600;
+      background: linear-gradient(135deg, #f59e0b, #fbbf24);
+      border-color: #f59e0b;
+      color: #11151e;
+      font-weight: 700;
     }
 
     button:disabled {
@@ -753,6 +878,46 @@
         min-height: 100%;
       }
 
+      .app-shell {
+        overflow: visible;
+      }
+
+      .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 256px !important;
+        flex: none !important;
+        transform: translateX(-100%);
+        box-shadow: var(--shadow-md);
+        z-index: 60;
+        padding-top: 16px;
+      }
+
+      body.sidebar-open .sidebar {
+        transform: translateX(0);
+      }
+
+      body.sidebar-open .sidebar-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        background: rgba(5, 7, 11, 0.62);
+        backdrop-filter: blur(3px);
+        z-index: 55;
+      }
+
+      body.sidebar-collapsed .sidebar-label,
+      body.sidebar-collapsed .sidebar-nav button span {
+        display: inline;
+      }
+
+      body.sidebar-collapsed .sidebar-nav button {
+        justify-content: flex-start;
+        padding: 9px 12px;
+      }
+
       main {
         overflow: visible;
         min-height: 0;
@@ -868,15 +1033,9 @@
         margin-left: 0 !important;
       }
 
-      /* The divider/margin-left:auto grouping only makes sense once the tabs above it have
-       room to sit on their own lines — on a narrow screen it drops to its own full-width row
-       instead of being squeezed against whichever tab happens to wrap last. */
       .tab-bar-filters {
         width: 100%;
-        margin-left: 0;
-        border-left: none;
-        border-top: 1px solid var(--border);
-        padding: 8px 0 0 0;
+        padding: 4px 0 0 0;
       }
 
       .tab-bar-filters select,
@@ -894,6 +1053,13 @@
 
 <body>
   <header>
+    <button id="sidebar-toggle" class="hamburger-btn" type="button" aria-label="Toggle navigation" title="Toggle menu">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+    </button>
     <h1>App Orders</h1>
     <span class="muted" id="conn"></span>
     <span class="grow"></span>
@@ -906,29 +1072,73 @@
     <a href="backup.html" style="text-decoration:none">
       <button type="button">Backup / Restore</button>
     </a>
-    <button id="create-dev-order-btn" type="button" style="display:inline-block;background:#12b76a;border-color:#12b76a;color:#fff;font-weight:600">➕ Add Dev Order</button>
+    <button id="create-dev-order-btn" type="button" style="display:inline-block;background:#10b981;border-color:#10b981;color:#fff;font-weight:600">➕ Add Dev Order</button>
     <button id="refresh" class="primary">Refresh</button>
   </header>
+
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-label">Navigation</div>
+      <nav class="sidebar-nav">
+        <button id="tab-orders" class="primary" title="Orders">
+          <svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"></path><rect x="9" y="3" width="6" height="4" rx="1"></rect><line x1="9" y1="12" x2="15" y2="12"></line><line x1="9" y1="16" x2="13" y2="16"></line></svg>
+          <span>Orders</span>
+        </button>
+        <button id="tab-accounts" title="Accounts">
+          <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          <span>Accounts</span>
+        </button>
+        <button id="tab-devices" title="Devices">
+          <svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
+          <span>Devices</span>
+        </button>
+        <button id="tab-withdrawals" title="Withdrawals">
+          <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>
+          <span>Withdrawals</span>
+        </button>
+        <!-- Subscriptions and password resets are hidden for now. The tabs, tables and their
+           loaders are all still wired up — drop the `hidden` attribute to bring them back. -->
+        <button id="tab-subscriptions" hidden title="Subscriptions">
+          <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+          <span>Subscriptions</span>
+        </button>
+        <button id="tab-resets" hidden title="Password resets">
+          <svg viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>
+          <span>Password resets</span>
+        </button>
+        <button id="tab-runner-settings" title="Runner Settings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          <span>Runner Settings</span>
+        </button>
+        <button id="tab-smm-provider" title="SMM Provider">
+          <svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>
+          <span>SMM Provider</span>
+        </button>
+        <button id="tab-coin-transfer" title="Coin Transfer">
+          <svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
+          <span>Coin Transfer</span>
+        </button>
+        <button id="tab-referrals" title="Referrals">
+          <svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
+          <span>Referrals</span>
+        </button>
+        <button id="tab-device-restore" hidden title="Device Restore">
+          <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+          <span>Device Restore</span>
+        </button>
+        <button id="tab-picked-usernames" title="Picked Usernames">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"></circle><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94"></path></svg>
+          <span>Picked Usernames</span>
+        </button>
+      </nav>
+    </aside>
 
   <main>
    <div class="dashboard-toolbar">
     <div class="stats" id="stats"></div>
 
     <div class="tab-bar">
-      <button id="tab-orders" class="primary">Orders</button>
-      <button id="tab-accounts">Accounts</button>
-      <button id="tab-devices">Devices</button>
-      <button id="tab-withdrawals">Withdrawals</button>
-      <!-- Subscriptions and password resets are hidden for now. The tabs, tables and their
-         loaders are all still wired up — drop the `hidden` attribute to bring them back. -->
-      <button id="tab-subscriptions" hidden>Subscriptions</button>
-      <button id="tab-resets" hidden>Password resets</button>
-      <button id="tab-runner-settings">Runner Settings</button>
-      <button id="tab-smm-provider">SMM Provider</button>
-      <button id="tab-coin-transfer">Coin Transfer</button>
-      <button id="tab-referrals">Referrals</button>
-      <button id="tab-device-restore" hidden>Device Restore</button>
-      <button id="tab-picked-usernames">Picked Usernames</button>
       <div class="tab-bar-filters">
         <select id="f-app">
           <option value="">All apps</option>
@@ -1725,6 +1935,7 @@
     </div>
    </div>
   </main>
+  </div><!-- /.app-shell -->
 
   <dialog id="lock-screen" class="lock-dialog">
     <div class="lock-card">
@@ -3077,6 +3288,7 @@
     }
 
     function setTab(next) {
+      document.body.classList.remove('sidebar-open');
       tab = next;
       page = 1;
       $('#tab-orders').className = next === 'orders' ? 'primary' : '';
@@ -3125,6 +3337,14 @@
     $('#tab-referrals').onclick = () => setTab('referrals');
     $('#tab-device-restore').onclick = () => setTab('device-restore');
     $('#tab-picked-usernames').onclick = () => setTab('picked-usernames');
+    $('#sidebar-toggle').onclick = () => {
+      if (window.matchMedia('(max-width: 900px)').matches) {
+        document.body.classList.toggle('sidebar-open');
+      } else {
+        document.body.classList.toggle('sidebar-collapsed');
+      }
+    };
+    $('#sidebar-backdrop').onclick = () => document.body.classList.remove('sidebar-open');
     $('#sync-panel').onclick = () => syncExternalOrders();
 
     // Every filter applies itself the moment it changes — selects refresh immediately, free-text
