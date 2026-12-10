@@ -319,7 +319,7 @@ public class FeedBridgeService : IFeedBridgeService
                     // Phase 2: If the job was picked up (Running), wait for completion up to the extended running deadline
                     if (!completionSource.Task.IsCompleted)
                     {
-                        await _db.Entry(job).ReloadAsync(ct);
+                        await ReloadJobUnderGateAsync(job, ct);
                         if (job.Status == FeedBridgeJobStatus.Running)
                         {
                             var runningRemaining = job.ExpiresAt - DateTime.UtcNow;
@@ -339,20 +339,15 @@ public class FeedBridgeService : IFeedBridgeService
                         }
                     }
 
-                    await MarkTimedOutAsync(job, ct);
-                    // Timeout and completion can cross; always inspect the persisted winner.
-                    await _db.Entry(job).ReloadAsync(ct);
+                    // Timeout and completion can cross; inspect/update the persisted winner under SelectionGate.
+                    var resolvedAccountUsername = await MarkTimedOutAsync(job, ct);
                     if (job.Status == FeedBridgeJobStatus.Completed)
                     {
                         object? data = string.IsNullOrWhiteSpace(job.ResponseJson) ? null
                             : JsonSerializer.Deserialize<object>(job.ResponseJson, JsonOptions);
-                        string? returnedAccountUsername = account?.InstagramUsername;
-                        if (job.AssignedAccountStateId is { } completedStateId)
-                        {
-                            var completedAcc = await _db.FeedBridgeAccountStates.FindAsync(new object[] { completedStateId }, ct);
-                            if (completedAcc != null && !string.IsNullOrWhiteSpace(completedAcc.InstagramUsername))
-                                returnedAccountUsername = completedAcc.InstagramUsername;
-                        }
+                        string? returnedAccountUsername = !string.IsNullOrWhiteSpace(resolvedAccountUsername)
+                            ? resolvedAccountUsername
+                            : account?.InstagramUsername;
                         return new BridgeFeedResponse(true, "android-device", job.Id,
                             job.AssignedDeviceId, returnedAccountUsername, sw.ElapsedMilliseconds, data);
                     }
@@ -405,8 +400,13 @@ public class FeedBridgeService : IFeedBridgeService
             job.CompletedAt = job.UpdatedAt = DateTime.UtcNow;
             if (job.AssignedAccountStateId is { } stateId)
             {
-                var account = await _db.FeedBridgeAccountStates.FindAsync(stateId);
-                if (account is not null) { account.IsBusy = false; account.UpdatedAt = DateTime.UtcNow; }
+                var account = await LoadFreshAccountStateAsync(stateId, CancellationToken.None);
+                if (account is not null)
+                {
+                    account.IsBusy = false;
+                    account.UpdatedAt = DateTime.UtcNow;
+                    _db.Entry(account).Property(a => a.IsBusy).IsModified = true;
+                }
             }
             await _db.SaveChangesAsync(CancellationToken.None);
         }
@@ -415,6 +415,7 @@ public class FeedBridgeService : IFeedBridgeService
 
     public async Task<BridgeHeartbeatResponse> HeartbeatAsync(Guid? userId, string appId, BridgeHeartbeatRequest request, CancellationToken ct)
     {
+        List<Guid>? cancelledJobIds = null;
         await SelectionGate.WaitAsync(ct);
         try
         {
@@ -549,7 +550,7 @@ public class FeedBridgeService : IFeedBridgeService
                     job.ErrorMessage = "Bridge mode was disabled on the assigned device.";
                     job.CompletedAt = job.UpdatedAt = now;
                     await ReleaseAssignedAccountAsync(job, false, job.ErrorCode, job.ErrorMessage, ct);
-                    SignalJobCompletion(job.Id);
+                    (cancelledJobIds ??= new List<Guid>()).Add(job.Id);
                 }
             }
 
@@ -562,7 +563,14 @@ public class FeedBridgeService : IFeedBridgeService
 
             return new BridgeHeartbeatResponse(true, now, pendingJobs);
         }
-        finally { SelectionGate.Release(); }
+        finally
+        {
+            SelectionGate.Release();
+            if (cancelledJobIds is not null)
+            {
+                foreach (var id in cancelledJobIds) SignalJobCompletion(id);
+            }
+        }
     }
 
     public Task<BridgeJobDto?> PollAsync(string appId, string deviceId, string installationId, CancellationToken ct) =>
@@ -647,6 +655,7 @@ public class FeedBridgeService : IFeedBridgeService
 
     public async Task<BridgeJobResultDto> CompleteAsync(Guid id, string appId, string deviceId, CompleteBridgeJobRequest request, CancellationToken ct)
     {
+        Guid? completedJobId = null;
         await SelectionGate.WaitAsync(ct);
         try
         {
@@ -679,7 +688,7 @@ public class FeedBridgeService : IFeedBridgeService
                 job.CompletedAt = job.UpdatedAt = now;
                 await ReleaseAssignedAccountAsync(job, false, job.ErrorCode, job.ErrorMessage, ct);
                 await _db.SaveChangesAsync(ct);
-                SignalJobCompletion(job.Id);
+                completedJobId = job.Id;
                 return new BridgeJobResultDto(true, job.Status.ToString());
             }
             if (!string.IsNullOrWhiteSpace(job.TargetUsername) &&
@@ -700,7 +709,7 @@ public class FeedBridgeService : IFeedBridgeService
                     job.CompletedAt = job.UpdatedAt = now;
                     await ReleaseAssignedAccountAsync(job, false, job.ErrorCode, job.ErrorMessage, ct);
                     await _db.SaveChangesAsync(ct);
-                    SignalJobCompletion(job.Id);
+                    completedJobId = job.Id;
                     return new BridgeJobResultDto(true, job.Status.ToString());
                 }
             }
@@ -727,7 +736,7 @@ public class FeedBridgeService : IFeedBridgeService
                 job.ErrorMessage = "Target Instagram account is private.";
                 await ReleaseAssignedAccountAsync(job, false, job.ErrorCode, job.ErrorMessage, ct);
                 await _db.SaveChangesAsync(ct);
-                SignalJobCompletion(job.Id);
+                completedJobId = job.Id;
                 return new BridgeJobResultDto(true, job.Status.ToString());
             }
             job.Status = FeedBridgeJobStatus.Completed;
@@ -735,14 +744,19 @@ public class FeedBridgeService : IFeedBridgeService
             job.ErrorMessage = null;
             await ReleaseAssignedAccountAsync(job, success: true, errorCode: null, errorMessage: null, ct);
             await _db.SaveChangesAsync(ct);
-            SignalJobCompletion(job.Id);
+            completedJobId = job.Id;
             return new BridgeJobResultDto(true, job.Status.ToString());
         }
-        finally { SelectionGate.Release(); }
+        finally
+        {
+            SelectionGate.Release();
+            if (completedJobId is { } doneId) SignalJobCompletion(doneId);
+        }
     }
 
     public async Task<BridgeJobResultDto> FailAsync(Guid id, string appId, string deviceId, FailBridgeJobRequest request, CancellationToken ct)
     {
+        Guid? failedJobId = null;
         await SelectionGate.WaitAsync(ct);
         try
         {
@@ -768,10 +782,14 @@ public class FeedBridgeService : IFeedBridgeService
             job.UpdatedAt = now;
             await ReleaseAssignedAccountAsync(job, success: false, errorCode: request.Code, errorMessage: request.Message, ct);
             await _db.SaveChangesAsync(ct);
-            SignalJobCompletion(job.Id);
+            failedJobId = job.Id;
             return new BridgeJobResultDto(true, job.Status.ToString());
         }
-        finally { SelectionGate.Release(); }
+        finally
+        {
+            SelectionGate.Release();
+            if (failedJobId is { } doneId) SignalJobCompletion(doneId);
+        }
     }
 
     public async Task SweepExpiredAsync(CancellationToken ct)
@@ -934,33 +952,68 @@ public class FeedBridgeService : IFeedBridgeService
                $"availableAccounts={availableAccountCount}, joinedAvailableAccounts={joinedAvailableAccountCount}.";
     }
 
-    private async Task MarkTimedOutAsync(FeedBridgeJob job, CancellationToken ct)
+    private async Task ReloadJobUnderGateAsync(FeedBridgeJob job, CancellationToken ct)
     {
         await SelectionGate.WaitAsync(ct);
         try
         {
             await _db.Entry(job).ReloadAsync(ct);
-            if (job.Status is not (FeedBridgeJobStatus.Assigned or FeedBridgeJobStatus.Running)) return;
-            if (job.ExpiresAt > DateTime.UtcNow) return;
-            job.Status = FeedBridgeJobStatus.TimedOut;
-            job.ErrorCode = "JOB_TIMEOUT";
-            job.ErrorMessage = "Android device did not complete the feed job before timeout.";
-            job.CompletedAt = DateTime.UtcNow;
-            job.UpdatedAt = DateTime.UtcNow;
-            await ReleaseAssignedAccountAsync(job, success: false, errorCode: job.ErrorCode, errorMessage: job.ErrorMessage, ct);
-            await _db.SaveChangesAsync(ct);
         }
         finally { SelectionGate.Release(); }
+    }
+
+    private async Task<string?> MarkTimedOutAsync(FeedBridgeJob job, CancellationToken ct)
+    {
+        await SelectionGate.WaitAsync(ct);
+        try
+        {
+            await _db.Entry(job).ReloadAsync(ct);
+            if (job.Status is FeedBridgeJobStatus.Assigned or FeedBridgeJobStatus.Running &&
+                job.ExpiresAt <= DateTime.UtcNow)
+            {
+                job.Status = FeedBridgeJobStatus.TimedOut;
+                job.ErrorCode = "JOB_TIMEOUT";
+                job.ErrorMessage = "Android device did not complete the feed job before timeout.";
+                job.CompletedAt = DateTime.UtcNow;
+                job.UpdatedAt = DateTime.UtcNow;
+                await ReleaseAssignedAccountAsync(job, success: false, errorCode: job.ErrorCode, errorMessage: job.ErrorMessage, ct);
+                await _db.SaveChangesAsync(ct);
+            }
+
+            if (job.Status == FeedBridgeJobStatus.Completed && job.AssignedAccountStateId is { } completedStateId)
+            {
+                var completedAcc = await _db.FeedBridgeAccountStates.AsNoTracking()
+                    .FirstOrDefaultAsync(a => a.Id == completedStateId, ct);
+                return completedAcc?.InstagramUsername;
+            }
+            return null;
+        }
+        finally { SelectionGate.Release(); }
+    }
+
+    /// <summary>
+    /// Reloads an already-tracked account state so concurrent DB updates (such as IsBusy) are not masked by stale OriginalValues.
+    /// </summary>
+    private async Task<FeedBridgeAccountState?> LoadFreshAccountStateAsync(Guid stateId, CancellationToken ct)
+    {
+        var tracked = _db.FeedBridgeAccountStates.Local.FirstOrDefault(a => a.Id == stateId);
+        if (tracked is not null && _db.Entry(tracked).State != EntityState.Added)
+        {
+            await _db.Entry(tracked).ReloadAsync(ct);
+        }
+
+        return tracked ?? await _db.FeedBridgeAccountStates.FirstOrDefaultAsync(a => a.Id == stateId, ct);
     }
 
     private async Task ReleaseAssignedAccountAsync(FeedBridgeJob job, bool success, string? errorCode, string? errorMessage, CancellationToken ct)
     {
         if (job.AssignedAccountStateId is not { } stateId) return;
-        var account = await _db.FeedBridgeAccountStates.FirstOrDefaultAsync(a => a.Id == stateId, ct);
+        var account = await LoadFreshAccountStateAsync(stateId, ct);
         if (account is null) return;
 
         account.IsBusy = false;
         account.UpdatedAt = DateTime.UtcNow;
+        _db.Entry(account).Property(a => a.IsBusy).IsModified = true;
         if (success)
         {
             account.FailureCount = 0;
