@@ -50,7 +50,7 @@ if (!builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(connection
     throw new InvalidOperationException(
         "A database connection string is required in production (set DATABASE_URL or ConnectionStrings__Default).");
 }
-builder.Services.AddDbContext<AppDbContext>(options =>
+builder.Services.AddDbContextPool<AppDbContext>(options =>
 {
     if (string.IsNullOrWhiteSpace(connectionString))
     {
@@ -67,7 +67,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     {
         options.UseNpgsql(connectionString);
     }
-});
+}, poolSize: 256);
 
 // ---------- Services ----------
 // Backs the dashboard idle-lock's passcode challenge-response nonces (AdminDashboardController) —

@@ -4,6 +4,7 @@ using FeedPilot.Api.Domain;
 using FeedPilot.Api.Dtos;
 using FeedPilot.Api.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -19,6 +20,7 @@ internal static class FailoverChecks
         await ScenarioAsync("disabled device", "DISABLED");
         await DisableEnableAsync();
         await PrivateProfileAsync();
+        await ResponseCacheAsync();
         await CancellationAsync();
     }
 
@@ -218,6 +220,45 @@ internal static class FailoverChecks
         Assert(!await check.FeedBridgeAccountStates.AnyAsync(a => a.IsBusy || a.CooldownUntil != null),
             "private profile does not penalize or lock the fetching account");
         Console.WriteLine("PASS: private profile preserves counts and skips failover");
+    }
+
+    private static async Task ResponseCacheAsync()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        using (var seed = new AppDbContext(options))
+        {
+            await Heartbeat(new FeedBridgeService(seed, NullLogger<FeedBridgeService>.Instance, cache), "first");
+        }
+
+        using var requestDb = new AppDbContext(options);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var service = new FeedBridgeService(requestDb, NullLogger<FeedBridgeService>.Instance, cache);
+        var firstTask = service.ExecuteFeedAsync(new BridgeFeedRequest(null, "cachedtarget", null), limit.Token);
+
+        while (!firstTask.IsCompleted)
+        {
+            using var workerDb = new AppDbContext(options);
+            var worker = Service(workerDb);
+            var job = await worker.PollAsync("app", "first", "install", limit.Token);
+            if (job is not null)
+            {
+                await worker.CompleteAsync(job.Id, "app", "first", Feed(), limit.Token);
+            }
+            await Task.Delay(50, limit.Token);
+        }
+
+        var first = await firstTask;
+        Assert(first.Success && first.Source == "android-device", "first request hits android-device");
+
+        var second = await service.ExecuteFeedAsync(new BridgeFeedRequest(null, "cachedtarget", null), limit.Token);
+        Assert(second.Success && second.Source == "cache" && second.DurationMs == 0,
+            "repeat request within TTL is served from cache");
+
+        using var check = new AppDbContext(options);
+        Assert(await check.FeedBridgeJobs.CountAsync() == 1, "cached repeat does not dispatch a second device job");
+        Console.WriteLine("PASS: response cache serves repeat requests without extra device jobs");
     }
 
     private static FeedBridgeService Service(AppDbContext db) => new(db, NullLogger<FeedBridgeService>.Instance);

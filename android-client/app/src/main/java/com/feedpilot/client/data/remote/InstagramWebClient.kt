@@ -3505,25 +3505,114 @@ class InstagramWebClient @Inject constructor(
     }
 
     /**
-     * Builds an authenticated `fbsearch/topsearch_flat` request. Instagram validates this mobile
-     * endpoint against an Instagram Android User-Agent (browser UAs trigger HTTP 400 "useragent mismatch").
+     * Executes Instagram Web's `PolarisSearchBoxRefetchableQuery` GraphQL blended search
+     * (`POST /api/graphql`, `doc_id = 27706427925724183`) and returns the `users` array.
      */
-    private fun buildBlendedSearchRequest(query: String, sessionCookies: String?): Request {
-        val searchUrl = "https://www.instagram.com/api/v1/fbsearch/topsearch_flat/?query=${java.net.URLEncoder.encode(query, "UTF-8")}&context=blended"
-        val csrfToken = if (!sessionCookies.isNullOrBlank()) extractCookie(sessionCookies, "csrftoken") else null
+    private fun executeBlendedSearchGraphql(query: String, sessionCookies: String?): org.json.JSONArray? {
+        val fp = activeFingerprint
+        var currentCookies = sessionCookies.orEmpty()
+        var tokens: Map<String, String> = emptyMap()
+
+        if (currentCookies.isNotBlank()) {
+            val sessionKey = getSessionKey(currentCookies)
+            val cached = sessionTokensCache[sessionKey]
+            val now = System.currentTimeMillis()
+            if (cached != null && (now - cached.timestampMs) < TOKENS_CACHE_TTL_MS && cached.tokens.isNotEmpty()) {
+                tokens = cached.tokens
+                currentCookies = cached.cookies
+            } else {
+                runCatching {
+                    val pageReq = buildProfilePageRequest("https://www.instagram.com/explore/", currentCookies)
+                    http.newCall(pageReq).execute().use { response ->
+                        val html = response.body?.string().orEmpty()
+                        if (response.isSuccessful && html.isNotBlank()) {
+                            currentCookies = mergeSetCookiesAndClaim(currentCookies, response) ?: currentCookies
+                            tokens = InstagramProfileFeedRequest.tokens(html)
+                            if (tokens.isNotEmpty()) {
+                                sessionTokensCache[sessionKey] = CachedSessionTokens(tokens, currentCookies, now)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val lsd = tokens["lsd"]?.takeIf { it.isNotBlank() } ?: DEFAULT_LSD_TOKEN
+        val fbDtsg = tokens["fb_dtsg"].orEmpty()
+        val actorId = tokens["actorID"]?.takeIf { it.isNotBlank() } ?: extractAvFromCookies(currentCookies)
+        val csrfToken = if (currentCookies.isNotBlank()) extractCookie(currentCookies, "csrftoken") else null
+
+        val variables = JSONObject().apply {
+            put("data", JSONObject().apply {
+                put("context", "blended")
+                put("include_reel", "true")
+                put("query", query)
+                put("rank_token", "")
+                put("search_session_id", java.util.UUID.randomUUID().toString())
+                put("search_surface", "web_top_search")
+            })
+            put("hasQuery", true)
+        }.toString()
+
+        val formBuilder = okhttp3.FormBody.Builder()
+            .add("av", actorId)
+            .add("__d", "www")
+            .add("__user", "0")
+            .add("__a", "1")
+            .add("__comet_req", "7")
+            .add("__crn", "comet.igweb.PolarisExploreRoute")
+            .add("fb_api_caller_class", "RelayModern")
+            .add("fb_api_req_friendly_name", "PolarisSearchBoxRefetchableQuery")
+            .add("server_timestamps", "true")
+            .add("lsd", lsd)
+            .add("variables", variables)
+            .add("doc_id", "27706427925724183")
+
+        if (fbDtsg.isNotBlank()) {
+            formBuilder.add("fb_dtsg", fbDtsg)
+        }
+
         val builder = Request.Builder()
-            .url(searchUrl)
-            .header("User-Agent", InstagramCrypto.INSTAGRAM_APP_USER_AGENT)
+            .url("https://www.instagram.com/api/graphql")
+            .post(formBuilder.build())
+            .header("User-Agent", fp.userAgent)
+            .header("sec-ch-ua", fp.secChUa)
+            .header("sec-ch-ua-platform", fp.platform)
+            .header("sec-ch-ua-platform-version", fp.platformVersion)
+            .header("sec-ch-ua-model", fp.model)
+            .header("sec-ch-ua-mobile", fp.isMobile)
+            .header("Content-Type", "application/x-www-form-urlencoded")
             .header("X-IG-App-ID", InstagramCrypto.INSTAGRAM_APP_ID)
+            .header("X-FB-LSD", lsd)
+            .header("X-FB-Friendly-Name", "PolarisSearchBoxRefetchableQuery")
+            .header("X-ASBD-ID", InstagramCrypto.ASBD_ID)
             .header("Accept", "*/*")
             .header("Accept-Language", InstagramCrypto.ACCEPT_LANGUAGE)
+            .header("Origin", "https://www.instagram.com")
+            .header("Referer", "https://www.instagram.com/explore/")
+            .header("Sec-Fetch-Site", "same-origin")
+            .header("Sec-Fetch-Mode", "cors")
+            .header("Sec-Fetch-Dest", "empty")
 
         if (!csrfToken.isNullOrBlank()) builder.header("X-CSRFToken", csrfToken)
-        if (!sessionCookies.isNullOrBlank()) {
-            builder.header("Cookie", sessionCookies)
-            builder.header("X-IG-WWW-Claim", extractWwwClaim(sessionCookies))
+        if (currentCookies.isNotBlank()) {
+            builder.header("Cookie", currentCookies)
+            builder.header("X-IG-WWW-Claim", extractWwwClaim(currentCookies))
         }
-        return builder.build()
+
+        http.newCall(builder.build()).execute().use { response ->
+            val bodyText = response.body?.string() ?: ""
+            if (!response.isSuccessful || bodyText.isBlank() || bodyText.trimStart().startsWith("<")) {
+                return null
+            }
+            val cleaned = bodyText.removePrefix("for (;;);").trim()
+            val json = JSONObject(cleaned)
+            return json.optJSONObject("data")
+                ?.optJSONObject("xdt_api__v1__fbsearch__topsearch_connection")
+                ?.optJSONArray("users")
+                ?: json.optJSONArray("users")
+                ?: json.optJSONArray("list")
+        }
     }
 
     suspend fun searchUsers(
@@ -3534,47 +3623,43 @@ class InstagramWebClient @Inject constructor(
         if (clean.length < 2) return@withContext emptyList()
         val results = mutableListOf<InstagramSearchUser>()
 
-        // 1. Try fbsearch/topsearch_flat API (active search endpoint)
+        // 1. Try PolarisSearchBoxRefetchableQuery GraphQL blended search
         try {
-            val request = buildBlendedSearchRequest(clean, sessionCookies)
-
-            http.newCall(request).execute().use { response ->
-                val bodyText = response.body?.string() ?: ""
-                if (response.isSuccessful && bodyText.isNotBlank() && !bodyText.trimStart().startsWith("<")) {
-                    val json = JSONObject(bodyText)
-                    val usersArr = json.optJSONArray("users") ?: json.optJSONArray("list")
-                    if (usersArr != null) {
-                        for (i in 0 until usersArr.length()) {
-                            val user = usersArr.optJSONObject(i)?.optJSONObject("user")
-                                ?: usersArr.optJSONObject(i) ?: continue
-                            val username = user.optString("username").trim()
-                            if (username.isBlank()) continue
-                            results += InstagramSearchUser(
-                                username = username,
-                                fullName = user.optString("full_name").ifBlank { null },
-                                profilePicUrl = user.optString("profile_pic_url").ifBlank { null },
-                                isPrivate = user.optBoolean("is_private", false),
-                                isVerified = user.optBoolean("is_verified", false)
-                            )
-                        }
-                    }
+            val usersArr = executeBlendedSearchGraphql(clean, sessionCookies)
+            if (usersArr != null) {
+                for (i in 0 until usersArr.length()) {
+                    val user = usersArr.optJSONObject(i)?.optJSONObject("user")
+                        ?: usersArr.optJSONObject(i) ?: continue
+                    val username = user.optString("username").trim()
+                    if (username.isBlank()) continue
+                    results += InstagramSearchUser(
+                        username = username,
+                        fullName = user.optString("full_name").ifBlank { null },
+                        profilePicUrl = user.optString("profile_pic_url").ifBlank { null },
+                        isPrivate = user.optBoolean("is_private", false),
+                        isVerified = user.optBoolean("is_verified", false)
+                    )
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Instagram api/v1/fbsearch/topsearch_flat failed for $clean", e)
+            Log.w(TAG, "Instagram PolarisSearchBoxRefetchableQuery failed for $clean", e)
         }
 
-        // 3. Fallback to exact user profile resolution if results are empty
-        if (results.isEmpty() && clean.matches(Regex("^[A-Za-z0-9._]{1,30}$"))) {
+        // 2. Ensure exact username match is always fetched and placed first if missing from GraphQL results
+        val hasExactMatch = results.any { it.username.equals(clean, ignoreCase = true) }
+        if (!hasExactMatch && clean.matches(Regex("^[A-Za-z0-9._]{1,30}$"))) {
             try {
                 val profile = fetchUserProfileDetails(clean, sessionCookies)
                 if (profile != null && profile.username.equals(clean, ignoreCase = true)) {
-                    results += InstagramSearchUser(
-                        username = profile.username,
-                        fullName = profile.fullName.ifBlank { null },
-                        profilePicUrl = profile.profilePicUrl.ifBlank { null },
-                        isPrivate = profile.isPrivate,
-                        isVerified = profile.isVerified
+                    results.add(
+                        0,
+                        InstagramSearchUser(
+                            username = profile.username,
+                            fullName = profile.fullName.ifBlank { null },
+                            profilePicUrl = profile.profilePicUrl.ifBlank { null },
+                            isPrivate = profile.isPrivate,
+                            isVerified = profile.isVerified
+                        )
                     )
                 }
             } catch (e: Exception) {
@@ -3582,7 +3667,10 @@ class InstagramWebClient @Inject constructor(
             }
         }
 
-        results.distinctBy { it.username.lowercase(Locale.US) }.take(25)
+        results
+            .distinctBy { it.username.lowercase(Locale.US) }
+            .sortedByDescending { it.username.equals(clean, ignoreCase = true) }
+            .take(25)
     }
 
     suspend fun fetchSuggestedUsers(
@@ -4106,31 +4194,23 @@ class InstagramWebClient @Inject constructor(
     }
 
     private suspend fun resolveNumericPkFromProfilePage(username: String, sessionCookies: String?): String? {
-        // 1. Try fbsearch/topsearch_flat endpoint
+        // 1. Try PolarisSearchBoxRefetchableQuery GraphQL blended search
         try {
-            val searchRequest = buildBlendedSearchRequest(username, sessionCookies)
-
-            http.newCall(searchRequest).execute().use { response ->
-                val bodyText = response.body?.string() ?: ""
-                if (response.isSuccessful && bodyText.isNotBlank() && !bodyText.trimStart().startsWith("<")) {
-                    val json = JSONObject(bodyText)
-                    val usersArr = json.optJSONArray("users") ?: json.optJSONArray("list")
-                    if (usersArr != null) {
-                        for (i in 0 until usersArr.length()) {
-                            val uObj = usersArr.optJSONObject(i)?.optJSONObject("user")
-                                ?: usersArr.optJSONObject(i)
-                            if (uObj != null && uObj.optString("username").equals(username, ignoreCase = true)) {
-                                val pk = uObj.optString("pk_id").ifBlank { null }
-                                    ?: uObj.optString("pk").ifBlank { null }
-                                    ?: uObj.optString("id").ifBlank { null }
-                                if (!pk.isNullOrBlank()) return pk
-                            }
-                        }
+            val usersArr = executeBlendedSearchGraphql(username, sessionCookies)
+            if (usersArr != null) {
+                for (i in 0 until usersArr.length()) {
+                    val uObj = usersArr.optJSONObject(i)?.optJSONObject("user")
+                        ?: usersArr.optJSONObject(i)
+                    if (uObj != null && uObj.optString("username").equals(username, ignoreCase = true)) {
+                        val pk = uObj.optString("pk_id").ifBlank { null }
+                            ?: uObj.optString("pk").ifBlank { null }
+                            ?: uObj.optString("id").ifBlank { null }
+                        if (!pk.isNullOrBlank()) return pk
                     }
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "fbsearch/topsearch_flat PK resolution failed for $username", e)
+            Log.w(TAG, "PolarisSearchBoxRefetchableQuery PK resolution failed for $username", e)
         }
 
         // 3. Fallback to profile page HTML scanning

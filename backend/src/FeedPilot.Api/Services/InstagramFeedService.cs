@@ -102,19 +102,12 @@ public class InstagramFeedService : IInstagramFeedService
     private async Task<InstagramFeedProfile?> FetchProfileAsync(string username, string sessionCookies, CancellationToken ct)
     {
         var client = _http.CreateClient("Instagram");
-
-        var searchUrl =
-            $"https://www.instagram.com/api/v1/fbsearch/topsearch_flat/?query={Uri.EscapeDataString(username)}&context=blended";
-        var searchProfile = await FetchProfileFromRequestAsync(
-            client,
-            CreateBlendedSearchGet(searchUrl, sessionCookies),
-            username,
-            ct);
+        var pageSnapshot = await FetchProfilePageSnapshotAsync(client, username, sessionCookies, ct);
+        var searchProfile = await FetchGraphqlSearchProfileAsync(client, username, sessionCookies, pageSnapshot, ct);
 
         if (searchProfile is not null && (searchProfile.FollowerCount > 0 || searchProfile.FollowingCount > 0))
             return searchProfile;
 
-        var pageSnapshot = await FetchProfilePageSnapshotAsync(client, username, sessionCookies, ct);
         var resolvedId = !string.IsNullOrWhiteSpace(searchProfile?.Id)
             ? searchProfile.Id
             : pageSnapshot?.ProfileId;
@@ -343,12 +336,85 @@ public class InstagramFeedService : IInstagramFeedService
         var root = doc.RootElement;
         var user = TryGet(root, "data", "user")
             ?? TryGet(root, "user")
+            ?? TryFindMatchingUserFromContainer(TryGet(root, "data", "xdt_api__v1__fbsearch__topsearch_connection"), "users", username)
             ?? TryFindMatchingUser(root, "users", username)
             ?? TryFindMatchingUser(root, "list", username)
             ?? TryGetFirstItem(root, "items")?.TryGetPropertyOrNull("user");
 
         return user is null ? null : ParseProfile(user.Value, username);
     }
+
+    private async Task<InstagramFeedProfile?> FetchGraphqlSearchProfileAsync(
+        HttpClient client,
+        string username,
+        string sessionCookies,
+        ProfilePageSnapshot? page,
+        CancellationToken ct)
+    {
+        try
+        {
+            var variables = JsonSerializer.Serialize(new
+            {
+                data = new
+                {
+                    context = "blended",
+                    include_reel = "true",
+                    query = username,
+                    rank_token = string.Empty,
+                    search_session_id = Guid.NewGuid().ToString(),
+                    search_surface = "web_top_search"
+                },
+                hasQuery = true
+            });
+
+            var formData = new Dictionary<string, string>
+            {
+                ["__d"] = "www",
+                ["__user"] = "0",
+                ["__a"] = "1",
+                ["__comet_req"] = "7",
+                ["__crn"] = "comet.igweb.PolarisExploreRoute",
+                ["fb_api_caller_class"] = "RelayModern",
+                ["fb_api_req_friendly_name"] = "PolarisSearchBoxRefetchableQuery",
+                ["server_timestamps"] = "true",
+                ["doc_id"] = "27706427925724183",
+                ["variables"] = variables
+            };
+
+            if (!string.IsNullOrWhiteSpace(page?.ActorId))
+                formData["av"] = page.ActorId;
+            if (!string.IsNullOrWhiteSpace(page?.Lsd))
+                formData["lsd"] = page.Lsd;
+            if (!string.IsNullOrWhiteSpace(page?.FbDtsg))
+            {
+                formData["fb_dtsg"] = page.FbDtsg;
+                formData["jazoest"] = CreateJazoest(page.FbDtsg);
+            }
+
+            var (statusCode, isSuccess, body) = await SendWithUserAgentFallbackAsync(
+                client,
+                ua => CreateGraphqlPost(
+                    "https://www.instagram.com/api/graphql",
+                    username,
+                    sessionCookies,
+                    "PolarisSearchBoxRefetchableQuery",
+                    page?.Lsd,
+                    null,
+                    formData,
+                    ua),
+                ct);
+
+            return ParseProfileResponse(statusCode, isSuccess, body, username);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "GraphQL search lookup failed for {Username}", username);
+            return null;
+        }
+    }
+
+    private static JsonElement? TryFindMatchingUserFromContainer(JsonElement? container, string propertyName, string username) =>
+        container is null ? null : TryFindMatchingUser(container.Value, propertyName, username);
 
     private static JsonElement? TryFindMatchingUser(JsonElement root, string propertyName, string username)
     {

@@ -1,6 +1,6 @@
 # FeedPilot — Complete Workspace & Architecture Context
 
-> Living reference for the entire FeedPilot ecosystem. Rebuilt and validated from active source code on 2026-12-04 (Baseline commit `45dffc4`, Android release `v2.0.142` build 144).  
+> Living reference for the entire FeedPilot ecosystem. Rebuilt and validated from active source code on 2026-12-10 (Baseline commit `5d03f2c`, Android release `v2.0.142` build 144).  
 > Companion references:
 > - [PROJECT_CONTEXT.md](file:///D:/CoreProject/FeedPilot/PROJECT_CONTEXT.md) (source inspection & operational boundaries)
 > - [README.md](file:///D:/CoreProject/FeedPilot/README.md) (repository overview & build commands)
@@ -68,8 +68,9 @@
      - *Bridge Account Candidate Selection*: Enhanced `FeedBridgeRunner.kt` with round-robin candidate account rotation across valid sessions with fallback guarantees, accompanied by unit tests in `BridgeCandidateAccountsTest.kt`.
      - *Footprint Suppression & Telemetry Separation*: In `BridgeFeedController.cs` and `Dtos.cs`, operational fields (`Source`, `JobId`, `DeviceId`, `AccountUsername`, `DurationMs`) are decorated with `[JsonIgnore]` to prevent leaking internal hardware/session IDs and bridge signatures to external callers (such as GetIGFeed). Telemetry is securely captured in structured backend server logs (`ILogger`).
      - *Bot Detection Mitigation & Anti-Fingerprinting*: Unified client headers to match active Android device fingerprint across mutations and profile queries, stripped internal telemetry headers (`X-Action-Name`) and deprecated artifacts (`X-Requested-With`, `X-Instagram-AJAX`, `X-BLOKS-VERSION-ID`), randomized client mutation IDs and request counters, implemented realistic human reading/dwell jitter, and integrated circuit-breaker backoffs on Instagram `feedback_required` action blocks.
-     - *Verified Build & Test Baseline (2026-12-04)*: Clean backend build (`dotnet build backend\FeedPilot.sln`, 0 errors), passing Android JVM unit test suite (`.\gradlew.bat testDebugUnitTest`), and `FeedPilot.BridgeChecks` passing all selection and multi-device round-robin checks (`timeout releases account locks` failed at `FailoverChecks.cs:line 232`).
+     - *Verified Build & Test Baseline (2026-12-10)*: Clean backend build (`dotnet build backend\FeedPilot.sln --no-restore`, 0 errors) and 28/28 passing offline `FeedPilot.BridgeChecks` (selection, multi-device round-robin, failover, and private-profile preservation). Android unit tests were not re-run during this refresh (local Gradle 8.13 requires JDK 17/21).
 4. **In-Browser Operations Suite** (`backend/src/FeedPilot.Api/wwwroot/dashboard`):
+   - Upgraded UI theme with a left hamburger sidebar replacing top tab navigation (`a14f17c`, `5d03f2c`) and unified FeedPilot branding.
    - Cryptographic HMAC-SHA256 challenge-response authentication.
    - 60-second idle auto-lock screen.
    - App release center, database backup/restore, user wallet credit management, device telemetry, and picked username management.

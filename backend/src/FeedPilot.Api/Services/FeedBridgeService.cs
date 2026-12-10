@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using FeedPilot.Api.Data;
 using FeedPilot.Api.Domain;
 using FeedPilot.Api.Dtos;
@@ -27,6 +28,7 @@ public class FeedBridgeService : IFeedBridgeService
     private static readonly TimeSpan JobTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan PickupTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan ResponseCacheTtl = TimeSpan.FromSeconds(90);
 
     private static readonly ConcurrentDictionary<string, Task<BridgeFeedResponse>> _inFlightRequests = new();
     private static readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _pollWaiters = new();
@@ -80,11 +82,13 @@ public class FeedBridgeService : IFeedBridgeService
 
     private readonly AppDbContext _db;
     private readonly ILogger<FeedBridgeService> _logger;
+    private readonly IMemoryCache? _cache;
 
-    public FeedBridgeService(AppDbContext db, ILogger<FeedBridgeService> logger)
+    public FeedBridgeService(AppDbContext db, ILogger<FeedBridgeService> logger, IMemoryCache? cache = null)
     {
         _db = db;
         _logger = logger;
+        _cache = cache;
     }
 
     public async Task<BridgeFeedResponse> ExecuteFeedAsync(BridgeFeedRequest request, CancellationToken ct)
@@ -98,10 +102,21 @@ public class FeedBridgeService : IFeedBridgeService
         if (string.IsNullOrWhiteSpace(username) && string.IsNullOrWhiteSpace(userId))
             return Fail("INVALID_REQUEST", "Username or userId is required.");
 
+        var normalizedLimit = Math.Clamp(request.Limit, 1, 50);
         var targetKey = !string.IsNullOrWhiteSpace(username) ? $"u:{username}" : $"id:{userId}";
+        var responseCacheKey = $"bridge-feed-cache:{targetKey}:{normalizedLimit}:{request.MaxId?.Trim()}:{request.IncludeStories}";
+
+        if (_cache is not null && _cache.TryGetValue(responseCacheKey, out BridgeFeedResponse? cachedResponse) && cachedResponse is not null)
+        {
+            _logger.LogInformation(
+                "Bridge feed cache hit for target {TargetKey} (Code={Code}, OriginalJobId={JobId}, OriginalAccount=@{Account}).",
+                targetKey, cachedResponse.Code ?? "OK", cachedResponse.JobId, cachedResponse.AccountUsername);
+            return cachedResponse with { Source = "cache", DurationMs = 0 };
+        }
+
         var dedupeKey = !string.IsNullOrWhiteSpace(request.RequestId)
             ? $"req:{request.RequestId.Trim()}"
-            : $"target:{targetKey}:{Math.Clamp(request.Limit, 1, 50)}:{request.MaxId?.Trim()}:{request.IncludeStories}";
+            : $"target:{targetKey}:{normalizedLimit}:{request.MaxId?.Trim()}:{request.IncludeStories}";
 
         Task<BridgeFeedResponse>? existingTask = null;
         var myTcs = new TaskCompletionSource<BridgeFeedResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -134,6 +149,10 @@ public class FeedBridgeService : IFeedBridgeService
         try
         {
             var response = await ExecuteFeedCoreAsync(request, username, userId, ct);
+            if (response.Success && _cache is not null)
+            {
+                _cache.Set(responseCacheKey, response, ResponseCacheTtl);
+            }
             myTcs.TrySetResult(response);
             return response;
         }

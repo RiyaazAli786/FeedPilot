@@ -76,41 +76,71 @@ class InstagramFeedSessionTest {
         } finally { server.shutdown() }
     }
 
-    @Test fun `blended search uses Instagram app user agent without browser client hints`() = runBlocking {
+    @Test fun `blended search uses PolarisSearchBoxRefetchableQuery graphql endpoint`() = runBlocking {
         val server = MockWebServer()
         server.start()
         try {
+            server.enqueue(MockResponse().setBody("""<html>["LSD",[],{"token":"lsd-search"}],["DTSGInitialData",[],{"token":"dtsg-search"}],{"actorID":"111"}</html>"""))
             server.enqueue(
                 MockResponse()
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"users":[{"user":{"username":"reelsflow","full_name":"Reels Flow","pk":"12345","is_private":false,"is_verified":true}}]}""")
+                    .setBody("""{"data":{"xdt_api__v1__fbsearch__topsearch_connection":{"users":[{"user":{"username":"reelsflow","full_name":"Reels Flow","pk":"12345","is_private":false,"is_verified":true}}]}}}""")
             )
             val http = OkHttpClient.Builder().addInterceptor { chain ->
-                chain.proceed(chain.request().newBuilder().url(server.url(chain.request().url.encodedPath + "?" + (chain.request().url.encodedQuery ?: ""))).build())
+                val query = chain.request().url.encodedQuery
+                val suffix = if (query != null) "?$query" else ""
+                chain.proceed(chain.request().newBuilder().url(server.url(chain.request().url.encodedPath + suffix)).build())
             }.build()
-            val results = InstagramWebClient(http, null).searchUsers("reels", "csrftoken=csrf; sessionid=sess")
+            val results = InstagramWebClient(http, null).searchUsers("reels", "csrftoken=csrf; sessionid=sess; ds_user_id=111")
             assertEquals(1, results.size)
             assertEquals("reelsflow", results.single().username)
 
+            val exploreReq = server.takeRequest(1, TimeUnit.SECONDS)!!
+            assertTrue(exploreReq.path!!.startsWith("/explore/"))
             val recorded = server.takeRequest(1, TimeUnit.SECONDS)!!
-            assertTrue(recorded.path!!.startsWith("/api/v1/fbsearch/topsearch_flat/"))
-            assertTrue(recorded.path!!.contains("context=blended"))
-            val ua = recorded.getHeader("User-Agent").orEmpty()
-            assertFalse("Blended search must not send desktop Windows User-Agent: $ua", ua.contains("Windows NT"))
-            assertEquals(com.feedpilot.client.common.InstagramCrypto.INSTAGRAM_APP_USER_AGENT, ua)
-            assertNull(recorded.getHeader("sec-ch-ua-platform"))
-            assertNull(recorded.getHeader("sec-ch-ua-mobile"))
+            assertEquals("/api/graphql", recorded.path)
+            assertEquals("PolarisSearchBoxRefetchableQuery", recorded.getHeader("X-FB-Friendly-Name"))
+            val body = recorded.body.readUtf8()
+            assertTrue(body.contains("doc_id=27706427925724183"))
+            assertTrue(body.contains("PolarisSearchBoxRefetchableQuery"))
         } finally { server.shutdown() }
     }
 
-    @Test fun `pk resolution blended search uses Instagram app user agent`() = runBlocking {
+    @Test fun `searchUsers promotes exact match and fetches exact profile when omitted from graphql results`() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(MockResponse().setBody("""<html>["LSD",[],{"token":"lsd-search"}],["DTSGInitialData",[],{"token":"dtsg-search"}],{"actorID":"111"}</html>"""))
+            // GraphQL returns only a partial match, omitting exact "lenirico"
+            server.enqueue(
+                MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody("""{"data":{"xdt_api__v1__fbsearch__topsearch_connection":{"users":[{"user":{"username":"lenirico_fan","full_name":"Fan","pk":"999","is_private":false,"is_verified":false}}]}}}""")
+            )
+            // Exact profile fallback via profile HTML + HoverCard
+            server.enqueue(MockResponse().setBody("""<html>["LSD",[],{"token":"lsd-1"}],["DTSGInitialData",[],{"token":"dtsg-1"}],{"actorID":"111"},"profile_id":"362562173"</html>"""))
+            server.enqueue(MockResponse().setBody("""{"data":{"xig_user_by_igid_v2":{"user_dict":{"pk":"362562173","username":"lenirico","full_name":"Maria","profile_pic_url":"https://cdn.example/p.jpg","follower_count":16200,"following_count":500,"media_count":100,"is_private":false,"is_verified":true}}}}"""))
+
+            val http = OkHttpClient.Builder().addInterceptor { chain ->
+                val query = chain.request().url.encodedQuery
+                val suffix = if (query != null) "?$query" else ""
+                chain.proceed(chain.request().newBuilder().url(server.url(chain.request().url.encodedPath + suffix)).build())
+            }.build()
+            val results = InstagramWebClient(http, null).searchUsers("lenirico", "csrftoken=csrf; sessionid=sess; ds_user_id=111")
+            assertEquals(2, results.size)
+            assertEquals("lenirico", results.first().username)
+            assertEquals("lenirico_fan", results[1].username)
+        } finally { server.shutdown() }
+    }
+
+    @Test fun `pk resolution blended search uses PolarisSearchBoxRefetchableQuery graphql endpoint`() = runBlocking {
         val server = MockWebServer()
         server.start()
         try {
             server.enqueue(
                 MockResponse()
                     .setHeader("Content-Type", "application/json")
-                    .setBody("""{"users":[{"user":{"username":"targetuser","pk_id":"987654321"}}]}""")
+                    .setBody("""{"data":{"xdt_api__v1__fbsearch__topsearch_connection":{"users":[{"user":{"username":"targetuser","pk_id":"987654321"}}]}}}""")
             )
             server.enqueue(
                 MockResponse()
@@ -127,12 +157,10 @@ class InstagramFeedSessionTest {
             assertEquals("AbCd", feed!!.items.single().code)
 
             val searchReq = server.takeRequest(1, TimeUnit.SECONDS)!!
-            assertTrue(searchReq.path!!.startsWith("/api/v1/fbsearch/topsearch_flat/"))
-            assertTrue(searchReq.path!!.contains("context=blended"))
-            val ua = searchReq.getHeader("User-Agent").orEmpty()
-            assertFalse("PK resolution blended search must not send desktop Windows User-Agent: $ua", ua.contains("Windows NT"))
-            assertEquals(com.feedpilot.client.common.InstagramCrypto.INSTAGRAM_APP_USER_AGENT, ua)
-            assertNull(searchReq.getHeader("sec-ch-ua-platform"))
+            assertEquals("/api/graphql", searchReq.path)
+            assertEquals("PolarisSearchBoxRefetchableQuery", searchReq.getHeader("X-FB-Friendly-Name"))
+            val body = searchReq.body.readUtf8()
+            assertTrue(body.contains("doc_id=27706427925724183"))
         } finally { server.shutdown() }
     }
 

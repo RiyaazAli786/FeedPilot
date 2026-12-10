@@ -35,8 +35,8 @@ public class BridgeFeedController : ControllerBase
         if (response.Success)
         {
             _logger.LogInformation(
-                "Bridge feed resolved for target {Target}: JobId={JobId}, Device={DeviceId}, Account=@{Account}, Duration={DurationMs}ms",
-                request.Username ?? request.UserId, response.JobId, response.DeviceId, response.AccountUsername, response.DurationMs);
+                "Bridge feed resolved for target {Target}: Source={Source}, Code={Code}, JobId={JobId}, Device={DeviceId}, Account=@{Account}, Duration={DurationMs}ms",
+                request.Username ?? request.UserId, response.Source, response.Code ?? "OK", response.JobId, response.DeviceId, response.AccountUsername, response.DurationMs);
             return Ok(response);
         }
 

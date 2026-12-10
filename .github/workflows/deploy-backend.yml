@@ -1,0 +1,92 @@
+name: Deploy Backend to VPS
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+      - 'deploy/remote/setup.sh'
+      - '.github/workflows/deploy-backend.yml'
+  workflow_dispatch:
+
+jobs:
+  build-test-and-deploy:
+    name: Build, Test & Deploy Backend
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build Backend Solution
+        run: dotnet build backend/FeedPilot.sln -c Release
+
+      - name: Run Offline Bridge Checks
+        run: dotnet run --project backend/tests/FeedPilot.BridgeChecks/FeedPilot.BridgeChecks.csproj -c Release
+
+      - name: Package Backend Source
+        run: |
+          mkdir -p /tmp/bridgefeed-deploy
+          tar -czf /tmp/bridgefeed-deploy/backend.tar.gz \
+            -C backend \
+            --exclude=bin \
+            --exclude=obj \
+            --exclude=.vs \
+            --exclude='*.db' \
+            --exclude='*.db-shm' \
+            --exclude='*.db-wal' \
+            .
+          tr -d '\r' < deploy/remote/setup.sh > /tmp/bridgefeed-deploy/setup.sh
+
+      - name: Deploy to Production VPS (bridge.reelsflow.io)
+        env:
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          BACKEND_ENV_BASE: ${{ secrets.BACKEND_ENV_BASE }}
+          SERVER_IP: 200.234.41.82
+          SERVER_USER: root
+          APP_DIR: /var/www/bridgefeed
+        run: |
+          if [ -z "$SSH_PASSWORD" ] && [ -z "$SSH_KEY" ]; then
+            echo "ERROR: Set SSH_PASSWORD (or SSH_KEY) in GitHub Repository Secrets."
+            exit 1
+          fi
+
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "$SERVER_IP" >> ~/.ssh/known_hosts 2>/dev/null
+
+          if [ -n "$SSH_KEY" ]; then
+            printf '%s\n' "$SSH_KEY" > ~/.ssh/id_rsa
+            chmod 600 ~/.ssh/id_rsa
+            SCP_CMD="scp -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no"
+            SSH_CMD="ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no"
+          else
+            sudo apt-get update -qq && sudo apt-get install -y -qq sshpass
+            export SSHPASS="$SSH_PASSWORD"
+            SCP_CMD="sshpass -e scp -o StrictHostKeyChecking=no"
+            SSH_CMD="sshpass -e ssh -o StrictHostKeyChecking=no"
+          fi
+
+          if [ -n "$BACKEND_ENV_BASE" ]; then
+            printf '%s\n' "$BACKEND_ENV_BASE" > /tmp/bridgefeed-deploy/.env.base
+          fi
+
+          $SSH_CMD "$SERVER_USER@$SERVER_IP" "mkdir -p $APP_DIR"
+          $SCP_CMD /tmp/bridgefeed-deploy/backend.tar.gz /tmp/bridgefeed-deploy/setup.sh "$SERVER_USER@$SERVER_IP:$APP_DIR/"
+
+          if [ -f /tmp/bridgefeed-deploy/.env.base ]; then
+            $SCP_CMD /tmp/bridgefeed-deploy/.env.base "$SERVER_USER@$SERVER_IP:$APP_DIR/.env.base"
+          fi
+
+          $SSH_CMD "$SERVER_USER@$SERVER_IP" "cd $APP_DIR && test -s .env.base && chmod 600 .env.base && DOMAIN=bridge.reelsflow.io APP_NAME=bridgefeed APP_DIR=$APP_DIR DB_NAME=bridgefeed DB_USER=bridgefeed APP_PORT=5081 bash setup.sh"
+
+      - name: Verify Production Health
+        run: |
+          curl -fsS https://bridge.reelsflow.io/health
+          echo ""

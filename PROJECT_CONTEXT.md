@@ -1,8 +1,8 @@
 # FeedPilot Project Context
 
-Reviewed against repository source: 2026-12-04.
-Baseline commit: `45dffc4` (`v2.0.142`, build `144`).
-Validated with `.NET 10` backend build, `FeedPilot.BridgeChecks`, and Android `testDebugUnitTest` on JVM 17 (Gradle 8.13).
+Reviewed against repository source: 2026-12-10.
+Baseline commit: `5d03f2c` (`chore(dashboard): update TopEngage branding to FeedPilot`; Android `v2.0.142`, build `144`).
+Validated with `.NET 10` backend build (`--no-restore`) and `FeedPilot.BridgeChecks` (28/28 PASS); Android unit tests were not re-run during this refresh (local Gradle 8.13 requires JDK 17).
 
 ## Purpose and scope
 
@@ -190,10 +190,10 @@ Source wins over older prose. Known discrepancies in existing documents:
 - The performance plan describes missing Room indexes; indexes are now present. Reassess each proposed improvement against current code.
 - Earlier context lists `Implementation.md` and a `scripts/` diagnostic file that were absent from the inspected source inventory.
 
-Verification status (2026-12-04):
-- Backend: `dotnet build backend\FeedPilot.sln` built successfully with 0 errors (`net10.0`).
-- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks` passed selection and multi-device round-robin checks; `timeout releases account locks` failed (`FailoverChecks.cs:line 232`).
-- Android Unit Tests: `gradlew.bat testDebugUnitTest` passed (`BUILD SUCCESSFUL`).
+Verification status (2026-12-10):
+- Backend: `dotnet build backend\FeedPilot.sln --no-restore` built successfully with 0 errors (`net10.0`).
+- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks --no-restore` passed all 28/28 checks (including multi-device round-robin and `private profile preserves counts and skips failover`).
+- Android Unit Tests: Not re-run during this refresh (Gradle 8.13 requires JDK 17/21; local machine has JDK 25/26).
 
 ## Where to start for future changes
 
