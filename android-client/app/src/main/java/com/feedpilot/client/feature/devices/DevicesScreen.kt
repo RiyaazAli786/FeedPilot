@@ -2,6 +2,7 @@ package com.feedpilot.client.feature.devices
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.feedpilot.client.data.remote.dto.DeviceAccountStatusDto
 import com.feedpilot.client.data.remote.dto.DeviceListItemDto
 import com.feedpilot.client.feature.common.BalanceViewModel
 import com.feedpilot.client.ui.components.AppHeader
@@ -356,6 +358,38 @@ private fun StatBadge(
 
 @Composable
 private fun DeviceListItemCard(device: DeviceListItemDto) {
+    var showAccountsDialog by remember(device.id) { mutableStateOf(false) }
+
+    val resolvedAccounts = remember(device.accounts, device.loggedInAccounts, device.activeAccount) {
+        if (device.accounts.isNotEmpty()) {
+            device.accounts
+        } else {
+            val activeClean = device.activeAccount?.trim()?.removePrefix("@")
+            val names = buildList {
+                if (!activeClean.isNullOrBlank()) add(activeClean)
+                device.loggedInAccounts.orEmpty().forEach { raw ->
+                    val clean = raw.trim().removePrefix("@")
+                    if (clean.isNotBlank() && none { it.equals(clean, ignoreCase = true) }) add(clean)
+                }
+            }
+            names.map { name ->
+                DeviceAccountStatusDto(
+                    username = name,
+                    status = "Unknown",
+                    isActive = !activeClean.isNullOrBlank() && name.equals(activeClean, ignoreCase = true)
+                )
+            }
+        }
+    }
+
+    if (showAccountsDialog) {
+        DeviceAccountsDialog(
+            deviceName = device.deviceModel?.takeIf { it.isNotBlank() } ?: "Android Device",
+            accounts = resolvedAccounts,
+            onDismiss = { showAccountsDialog = false }
+        )
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -457,32 +491,51 @@ private fun DeviceListItemCard(device: DeviceListItemDto) {
 
             Spacer(Modifier.height(8.dp))
 
-            // Active Account / Instagram Info
-            if (!device.activeAccount.isNullOrBlank()) {
+            // Active Account / Instagram Info (clickable -> shows popup with all accounts and status)
+            if (resolvedAccounts.isNotEmpty()) {
+                val primaryAccount = device.activeAccount?.removePrefix("@")
+                    ?: resolvedAccounts.firstOrNull { it.isActive }?.username
+                    ?: resolvedAccounts.first().username
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showAccountsDialog = true }
                 ) {
                     Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Active account: @${device.activeAccount.removePrefix("@")}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        val extraAccounts = (device.loggedInAccounts?.size ?: 1) - 1
-                        if (extraAccounts > 0) {
-                            Spacer(Modifier.width(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text(
-                                text = "(+$extraAccounts more)",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Active account: @$primaryAccount",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            val extraAccounts = resolvedAccounts.size - 1
+                            if (extraAccounts > 0) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "(+$extraAccounts more)",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
+                        Icon(
+                            Icons.Filled.ChevronRight,
+                            contentDescription = "View accounts",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -559,6 +612,121 @@ private fun DeviceListItemCard(device: DeviceListItemDto) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun DeviceAccountsDialog(
+    deviceName: String,
+    accounts: List<DeviceAccountStatusDto>,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(
+                    text = "Accounts (${accounts.size})",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = deviceName,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            if (accounts.isEmpty()) {
+                Text(
+                    text = "No accounts linked to this device.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(accounts, key = { it.username.lowercase() }) { acc ->
+                        val statusColor = accountStatusColor(acc.status)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = "@${acc.username.removePrefix("@")}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (acc.isActive) {
+                                        Text(
+                                            text = "Active on device",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = statusColor.copy(alpha = 0.15f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, statusColor.copy(alpha = 0.45f))
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(statusColor)
+                                        )
+                                        Text(
+                                            text = acc.status.ifBlank { "Unknown" },
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = statusColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
+}
+
+private fun accountStatusColor(status: String): Color {
+    return when (status.trim().lowercase()) {
+        "active" -> Color(0xFF4CAF50)
+        "suspended", "disabled", "loginfailed" -> Color(0xFFEF5350)
+        "checkpoint", "challenge", "challengerequired", "captcha", "verificationrequired", "temporaryrestricted" -> Color(0xFFFFA726)
+        "sessionexpired" -> Color(0xFFFF7043)
+        else -> Color(0xFF9E9E9E)
     }
 }
 

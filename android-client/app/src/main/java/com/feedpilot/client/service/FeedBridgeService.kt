@@ -24,6 +24,7 @@ import com.feedpilot.client.bridge.BridgeStatusStore
 import com.feedpilot.client.bridge.FeedBridgeRunner
 import com.feedpilot.client.common.Constants
 import com.feedpilot.client.common.DeviceIdentity
+import com.feedpilot.client.common.hasActiveNetworkTransport
 import com.feedpilot.client.common.hasInternetConnection
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -91,7 +92,7 @@ class FeedBridgeService : Service() {
                     stopSelf()
                     return
                 }
-                if (!hasInternetConnection()) {
+                if (!hasActiveNetworkTransport()) {
                     BridgeStatusStore.offline()
                     withTimeoutOrNull(3_000L) { networkSignal.receive() }
                     continue
@@ -119,13 +120,21 @@ class FeedBridgeService : Service() {
             }
 
             override fun onLost(network: Network) {
-                BridgeStatusStore.offline("No internet connection")
+                // Only mark offline if NO active internet-capable network remains.
+                // Dropping Wi-Fi while mobile data is connected (or vice versa) must not flip offline.
+                if (!hasActiveNetworkTransport()) {
+                    BridgeStatusStore.offline("No internet connection")
+                } else {
+                    runner.onNetworkReconnected()
+                    networkSignal.trySend(Unit)
+                }
             }
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                if (hasInternet) {
+                val active = cm.activeNetwork
+                if (active != null && network != active) return
+
+                if (hasActiveNetworkTransport() || hasInternetConnection()) {
                     runner.onNetworkReconnected()
                     networkSignal.trySend(Unit)
                 } else {

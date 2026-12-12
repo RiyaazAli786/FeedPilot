@@ -624,6 +624,11 @@ public record AdminDeviceDto(
     /// </summary>
     int CloneCount);
 
+public record DeviceAccountStatusDto(
+    string Username,
+    string Status,
+    bool IsActive);
+
 public record DeviceListItemDto(
     Guid Id,
     string AppId,
@@ -641,7 +646,8 @@ public record DeviceListItemDto(
     bool BridgeEnabled,
     int? BatteryLevel,
     string? NetworkType,
-    int CloneCount);
+    int CloneCount,
+    List<DeviceAccountStatusDto>? Accounts = null);
 
 // ---------- Update ----------
 public record VersionDto(int VersionCode, string VersionName, string ApkUrl, string Sha256, long SizeBytes,

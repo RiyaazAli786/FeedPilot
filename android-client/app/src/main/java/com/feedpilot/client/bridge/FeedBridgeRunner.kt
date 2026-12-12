@@ -56,7 +56,11 @@ class FeedBridgeRunner @Inject constructor(
         val localAccounts = allAccounts.filter {
             it.sessionCookies.isNotBlank() || (it.lastLogin?.contains("sessionid") == true)
         }
-        val active = localAccounts.firstOrNull { it.isLoggedIn } ?: localAccounts.firstOrNull()
+        val active = localAccounts.firstOrNull { it.isLoggedIn && !isBlockedAccountStatus(it.status) }
+            ?: localAccounts.firstOrNull { !isBlockedAccountStatus(it.status) }
+            ?: localAccounts.firstOrNull { it.isLoggedIn }
+            ?: localAccounts.firstOrNull()
+        val usableAccounts = localAccounts.filter { !isBlockedAccountStatus(it.status) }
         val body = BridgeHeartbeatRequest(
             deviceId = identity.stableAppInstallationId,
             installationId = identity.accountBindingInstallationId,
@@ -64,19 +68,18 @@ class FeedBridgeRunner @Inject constructor(
             deviceModel = identity.deviceLabel,
             androidVersion = identity.androidVersion,
             appVersion = com.feedpilot.client.BuildConfig.VERSION_NAME,
-            bridgeEnabled = enabled && localAccounts.isNotEmpty(),
+            bridgeEnabled = enabled && usableAccounts.isNotEmpty(),
             activeAccountUsername = active?.username,
             loggedInAccounts = localAccounts.map { it.username },
             accounts = localAccounts.map {
                 val hasCookies = it.sessionCookies.isNotBlank() || (it.lastLogin?.contains("sessionid") == true)
-                val isExpired = it.status.equals("SessionExpired", ignoreCase = true) ||
-                    it.status.equals("Suspended", ignoreCase = true)
-                val status = if (hasCookies && !isExpired) "Active" else it.status
+                val isBlocked = isBlockedAccountStatus(it.status)
+                val status = if (hasCookies && !isBlocked) "Active" else it.status
                 BridgeHeartbeatAccountDto(
                     accountId = it.id,
                     username = it.username,
                     status = status,
-                    isLoggedIn = hasCookies && !isExpired
+                    isLoggedIn = hasCookies && !isBlocked
                 )
             }
         )
@@ -443,49 +446,63 @@ class FeedBridgeRunner @Inject constructor(
         }
     }
 
+    private fun isBlockedAccountStatus(status: String): Boolean {
+        val normalized = status.trim().lowercase()
+        return normalized == "sessionexpired" ||
+            normalized == "suspended" ||
+            normalized == "checkpoint" ||
+            normalized == "challenge" ||
+            normalized == "challengerequired" ||
+            normalized == "captcha" ||
+            normalized == "verificationrequired" ||
+            normalized == "disabled" ||
+            normalized == "loginfailed"
+    }
+
     private suspend fun handleAccountFailure(account: AccountEntity, code: String) {
-        if (code == "IG_SESSION_EXPIRED") {
-            runCatching {
-                accounts.updateStatus(account.id, "SessionExpired")
-                accounts.updateLoginStatus(account.id, false)
-            }.onFailure { Log.w(TAG, "Could not update account status to SessionExpired", it) }
-        } else if (code == "IG_CHECKPOINT_REQUIRED") {
-            runCatching {
-                accounts.updateStatus(account.id, "Checkpoint")
-                accounts.updateLoginStatus(account.id, false)
-            }.onFailure { Log.w(TAG, "Could not update account status to Checkpoint", it) }
-        }
+        val newStatus = when (code) {
+            "IG_ACCOUNT_SUSPENDED" -> "Suspended"
+            "IG_SESSION_EXPIRED" -> "SessionExpired"
+            "IG_CHECKPOINT_REQUIRED" -> "Checkpoint"
+            "IG_CAPTCHA_REQUIRED" -> "Captcha"
+            else -> null
+        } ?: return
+
+        runCatching {
+            accounts.updateStatus(account.id, newStatus)
+            accounts.updateLoginStatus(account.id, false)
+            lastHeartbeatTimeMs = 0L
+        }.onFailure { Log.w(TAG, "Could not update account status to $newStatus", it) }
+
+        // Push updated account status immediately so backend stops routing bridge jobs to it.
+        runCatching { heartbeat() }
     }
 
     /**
      * Retrieves all usable accounts on this device ordered for execution.
      * Starts with the server assigned account or round-robin rotation, followed by
      * any other usable accounts on this device so failures can failover locally.
+     * Accounts that are suspended, challenged, checkpointed, captcha-gated, or expired
+     * are strictly excluded.
      */
     internal suspend fun getCandidateAccounts(job: BridgeJobDto): List<AccountEntity> {
         val all = accounts.getAll()
         val usable = all
-            .filter { hasSession(it) && !it.status.equals("SessionExpired", true) && !it.status.equals("Suspended", true) }
+            .filter { hasSession(it) && !isBlockedAccountStatus(it.status) }
             .sortedBy { it.id }
 
+        if (usable.isEmpty()) return emptyList()
+
         val ordered = mutableListOf<AccountEntity>()
-        if (usable.isNotEmpty()) {
-            val assigned = job.assignedAccountId?.let { id -> usable.firstOrNull { it.id == id } }
-                ?: job.accountUsername?.let { username -> usable.firstOrNull { it.username.equals(username, ignoreCase = true) } }
-            val startIndex = if (assigned != null) {
-                usable.indexOf(assigned).coerceAtLeast(0)
-            } else {
-                Math.floorMod(roundRobinCounter.getAndIncrement(), usable.size)
-            }
-            for (i in usable.indices) {
-                ordered.add(usable[(startIndex + i) % usable.size])
-            }
+        val assigned = job.assignedAccountId?.let { id -> usable.firstOrNull { it.id == id } }
+            ?: job.accountUsername?.let { username -> usable.firstOrNull { it.username.equals(username, ignoreCase = true) } }
+        val startIndex = if (assigned != null) {
+            usable.indexOf(assigned).coerceAtLeast(0)
         } else {
-            val fallback = job.assignedAccountId?.let { id -> all.firstOrNull { it.id == id } }
-                ?: job.accountUsername?.let { username -> all.firstOrNull { it.username.equals(username, ignoreCase = true) } }
-                ?: all.firstOrNull { it.isLoggedIn }
-                ?: all.firstOrNull()
-            if (fallback != null) ordered.add(fallback)
+            Math.floorMod(roundRobinCounter.getAndIncrement(), usable.size)
+        }
+        for (i in usable.indices) {
+            ordered.add(usable[(startIndex + i) % usable.size])
         }
 
         return ordered.mapNotNull {
@@ -512,8 +529,17 @@ class FeedBridgeRunner @Inject constructor(
     private fun classify(error: Throwable): String {
         val message = error.message.orEmpty().lowercase()
         return when {
+            "suspended" in message ||
+                "account has been disabled" in message ||
+                "account_disabled" in message ||
+                "user_is_suspended" in message ||
+                "disabled account" in message -> "IG_ACCOUNT_SUSPENDED"
             "login_required" in message || ("session" in message && "expired" in message) -> "IG_SESSION_EXPIRED"
-            "checkpoint" in message || "challenge" in message -> "IG_CHECKPOINT_REQUIRED"
+            "checkpoint" in message ||
+                "challenge" in message ||
+                "verify your account" in message ||
+                "confirm it's you" in message ||
+                "integrity" in message -> "IG_CHECKPOINT_REQUIRED"
             "captcha" in message -> "IG_CAPTCHA_REQUIRED"
             "rate" in message || "429" in message -> "IG_RATE_LIMITED"
             "not found" in message || "404" in message -> "IG_TARGET_NOT_FOUND"

@@ -170,6 +170,22 @@ public class DevicesController : ControllerBase
                     g => g.OrderByDescending(b => b.LastSeenAt).First()
                 );
 
+            var accountStates = deviceIds.Count > 0
+                ? await _db.FeedBridgeAccountStates.AsNoTracking()
+                    .Where(a => deviceIds.Contains(a.DeviceId))
+                    .ToListAsync(ct)
+                : new List<FeedBridgeAccountState>();
+
+            var accountStateMap = accountStates
+                .GroupBy(a => a.DeviceId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.GroupBy(a => (a.InstagramUsername ?? string.Empty).Trim().TrimStart('@'), StringComparer.OrdinalIgnoreCase)
+                          .Where(ug => !string.IsNullOrWhiteSpace(ug.Key))
+                          .Select(ug => ug.OrderByDescending(a => a.UpdatedAt).First())
+                          .ToList()
+                );
+
             var cloneCounts = groups
                 .Where(g => !string.IsNullOrWhiteSpace(g.InstallationId))
                 .GroupBy(g => g.InstallationId)
@@ -193,6 +209,42 @@ public class DevicesController : ControllerBase
                 var cloneCount = !string.IsNullOrWhiteSpace(d.InstallationId) &&
                     cloneCounts.TryGetValue(d.InstallationId, out var count) ? count : 1;
 
+                var activeAccountName = (d.ActiveAccount ?? bridge?.ActiveAccountUsername)?.Trim().TrimStart('@');
+                var accountsList = new List<DeviceAccountStatusDto>();
+                var seenUsers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                if (accountStateMap.TryGetValue(d.DeviceId, out var deviceAccStates))
+                {
+                    foreach (var st in deviceAccStates.OrderByDescending(a =>
+                        !string.IsNullOrWhiteSpace(activeAccountName) &&
+                        string.Equals(a.InstagramUsername?.Trim().TrimStart('@'), activeAccountName, StringComparison.OrdinalIgnoreCase))
+                        .ThenBy(a => a.InstagramUsername))
+                    {
+                        var uname = (st.InstagramUsername ?? string.Empty).Trim().TrimStart('@');
+                        if (string.IsNullOrWhiteSpace(uname) || !seenUsers.Add(uname)) continue;
+                        var isAct = !string.IsNullOrWhiteSpace(activeAccountName) &&
+                            string.Equals(uname, activeAccountName, StringComparison.OrdinalIgnoreCase);
+                        accountsList.Add(new DeviceAccountStatusDto(uname, st.Status.ToString(), isAct));
+                    }
+                }
+
+                if (loggedInList is not null)
+                {
+                    foreach (var raw in loggedInList)
+                    {
+                        var uname = (raw ?? string.Empty).Trim().TrimStart('@');
+                        if (string.IsNullOrWhiteSpace(uname) || !seenUsers.Add(uname)) continue;
+                        var isAct = !string.IsNullOrWhiteSpace(activeAccountName) &&
+                            string.Equals(uname, activeAccountName, StringComparison.OrdinalIgnoreCase);
+                        accountsList.Add(new DeviceAccountStatusDto(uname, "Active", isAct));
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(activeAccountName) && seenUsers.Add(activeAccountName))
+                {
+                    accountsList.Insert(0, new DeviceAccountStatusDto(activeAccountName, "Active", true));
+                }
+
                 return new DeviceListItemDto(
                     d.Id,
                     d.AppId,
@@ -210,7 +262,8 @@ public class DevicesController : ControllerBase
                     isBridgeEnabled,
                     bridge?.BatteryLevel,
                     bridge?.NetworkType,
-                    cloneCount
+                    cloneCount,
+                    accountsList
                 );
             }).ToList();
 

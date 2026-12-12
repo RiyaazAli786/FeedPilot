@@ -12,9 +12,19 @@ fun Context.hasInternetConnection(): Boolean {
     val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
     val active = connectivityManager.activeNetwork ?: return false
     val caps = connectivityManager.getNetworkCapabilities(active) ?: return false
-    val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    if (!hasInternet) return false
-    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
+
+/**
+ * Returns true when the active network reports internet capability, even if Android's
+ * captive-portal validation probe is momentarily still running or flapping on mobile data.
+ */
+fun Context.hasActiveNetworkTransport(): Boolean {
+    val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    val active = connectivityManager.activeNetwork ?: return false
+    val caps = connectivityManager.getNetworkCapabilities(active) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
 
 /**
@@ -40,26 +50,17 @@ fun rememberConnectivityState(): State<Boolean> {
     DisposableEffect(connectivityManager) {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                val caps = connectivityManager.getNetworkCapabilities(network)
-                isOnlineState.value = caps?.let {
-                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                } == true
+                isOnlineState.value = context.hasInternetConnection()
             }
 
             override fun onLost(network: Network) {
-                val active = connectivityManager.activeNetwork
-                val caps = active?.let { connectivityManager.getNetworkCapabilities(it) }
-                isOnlineState.value = caps?.let {
-                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                } == true
+                isOnlineState.value = context.hasInternetConnection()
             }
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                isOnlineState.value = hasInternet
+                val active = connectivityManager.activeNetwork
+                if (active != null && network != active) return
+                isOnlineState.value = context.hasInternetConnection()
             }
         }
 

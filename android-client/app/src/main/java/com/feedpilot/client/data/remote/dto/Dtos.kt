@@ -803,6 +803,13 @@ data class BridgeHighlightDto(
 
 // ---------- Devices Tab ----------
 @Serializable
+data class DeviceAccountStatusDto(
+    val username: String,
+    val status: String = "Active",
+    val isActive: Boolean = false
+)
+
+@Serializable
 data class DeviceListItemDto(
     val id: String,
     val appId: String,
@@ -820,7 +827,8 @@ data class DeviceListItemDto(
     val bridgeEnabled: Boolean = false,
     val batteryLevel: Int? = null,
     val networkType: String? = null,
-    val cloneCount: Int = 1
+    val cloneCount: Int = 1,
+    val accounts: List<DeviceAccountStatusDto> = emptyList()
 )
 
 @Serializable

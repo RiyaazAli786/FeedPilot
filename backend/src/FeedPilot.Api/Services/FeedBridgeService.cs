@@ -1025,7 +1025,12 @@ public class FeedBridgeService : IFeedBridgeService
         account.LastErrorCode = errorCode;
         account.LastErrorMessage = errorMessage;
         if (errorCode == "DEVICE_OFFLINE") return; // Turning the switch off is not a session failure.
-        if (errorCode is "IG_SESSION_EXPIRED")
+        if (errorCode is "IG_ACCOUNT_SUSPENDED")
+        {
+            account.FailureCount += 1;
+            account.Status = AccountStatus.Suspended;
+        }
+        else if (errorCode is "IG_SESSION_EXPIRED")
         {
             account.FailureCount += 1;
             account.Status = AccountStatus.SessionExpired;

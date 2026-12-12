@@ -1,8 +1,8 @@
 # FeedPilot Project Context
 
-Reviewed against repository source: 2026-12-10.
-Baseline commit: `5d03f2c` (`chore(dashboard): update TopEngage branding to FeedPilot`; Android `v2.0.142`, build `144`).
-Validated with `.NET 10` backend build (`--no-restore`) and `FeedPilot.BridgeChecks` (28/28 PASS); Android unit tests were not re-run during this refresh (local Gradle 8.13 requires JDK 17).
+Reviewed against repository source: 2026-12-12.
+Baseline commit: `64b5b16` (Android `v2.0.143`, build `145`).
+Validated with `.NET 10` backend build (`--no-restore`), `FeedPilot.BridgeChecks` (29/29 PASS), and Android `testDebugUnitTest` (90/94 pass, 3 skipped, 4 failed).
 
 ## Purpose and scope
 
@@ -190,10 +190,10 @@ Source wins over older prose. Known discrepancies in existing documents:
 - The performance plan describes missing Room indexes; indexes are now present. Reassess each proposed improvement against current code.
 - Earlier context lists `Implementation.md` and a `scripts/` diagnostic file that were absent from the inspected source inventory.
 
-Verification status (2026-12-10):
-- Backend: `dotnet build backend\FeedPilot.sln --no-restore` built successfully with 0 errors (`net10.0`).
-- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks --no-restore` passed all 28/28 checks (including multi-device round-robin and `private profile preserves counts and skips failover`).
-- Android Unit Tests: Not re-run during this refresh (Gradle 8.13 requires JDK 17/21; local machine has JDK 25/26).
+Verification status (2026-12-12):
+- Backend: `dotnet build backend\FeedPilot.sln --no-restore` built successfully with 0 errors (`net10.0`, 3 warnings).
+- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks` passed all 29/29 checks (including multi-device round-robin, private-profile preservation, and response caching).
+- Android Unit Tests: `.\gradlew.bat testDebugUnitTest --no-daemon --console=plain` completed with 90/94 passing, 3 skipped, and 4 failed (`InstagramFeedSessionTest`: 2 failures at lines 79 & 167; `InstagramRepositoryTest`: 2 failures at `InstagramWebClient.kt:2971`).
 
 ## Where to start for future changes
 
