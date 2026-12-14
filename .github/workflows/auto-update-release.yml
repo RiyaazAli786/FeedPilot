@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: auto-update-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-and-deploy:
     name: Build Signed APK & Deploy Update
@@ -66,7 +70,20 @@ jobs:
             echo "No version bump changes to commit"
           else
             git commit -m "chore(release): bump version to v${{ steps.build.outputs.version_name }} [skip ci]"
-            git push origin main
+            pushed=false
+            for attempt in 1 2 3; do
+              if git push origin main; then
+                pushed=true
+                break
+              fi
+              echo "Push rejected, rebasing onto origin/main (attempt $attempt)..."
+              git fetch origin main
+              git rebase -X theirs origin/main
+            done
+            if [ "$pushed" != "true" ]; then
+              echo "Failed to push version bump after 3 attempts"
+              exit 1
+            fi
           fi
 
       - name: Create GitHub Release
