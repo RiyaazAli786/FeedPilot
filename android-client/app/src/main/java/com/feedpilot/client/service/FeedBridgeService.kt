@@ -51,6 +51,7 @@ class FeedBridgeService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val networkSignal = Channel<Unit>(Channel.CONFLATED)
+    private val heartbeatSignal = Channel<Unit>(Channel.CONFLATED)
 
     override fun onCreate() {
         super.onCreate()
@@ -61,10 +62,12 @@ class FeedBridgeService : Service() {
         }
         acquireLocks()
         registerNetworkCallback()
+        scope.launch { heartbeatLoop() }
         scope.launch { loop() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        acquireLocks()
         return START_STICKY
     }
 
@@ -83,6 +86,30 @@ class FeedBridgeService : Service() {
         // Keep the bridge alive when the user only clears Recents. Android still stops this
         // after a real force-stop, which is the intended hard off switch.
         scope.launch { if (runner.isBridgeEnabled()) start(this@FeedBridgeService) }
+    }
+
+    private suspend fun heartbeatLoop() {
+        while (scope.isActive) {
+            try {
+                if (!runner.isBridgeEnabled()) {
+                    return
+                }
+                if (!hasActiveNetworkTransport()) {
+                    BridgeStatusStore.offline()
+                    withTimeoutOrNull(3_000L) { heartbeatSignal.receive() }
+                    continue
+                }
+                withTimeoutOrNull(HEARTBEAT_TIMEOUT_MS) {
+                    runner.heartbeat()
+                }
+                withTimeoutOrNull(HEARTBEAT_DELAY_MS) { heartbeatSignal.receive() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Feed bridge heartbeat loop failed", e)
+                withTimeoutOrNull(HEARTBEAT_DELAY_MS) { heartbeatSignal.receive() }
+            }
+        }
     }
 
     private suspend fun loop() {
@@ -117,6 +144,7 @@ class FeedBridgeService : Service() {
             override fun onAvailable(network: Network) {
                 runner.onNetworkReconnected()
                 networkSignal.trySend(Unit)
+                heartbeatSignal.trySend(Unit)
             }
 
             override fun onLost(network: Network) {
@@ -127,6 +155,7 @@ class FeedBridgeService : Service() {
                 } else {
                     runner.onNetworkReconnected()
                     networkSignal.trySend(Unit)
+                    heartbeatSignal.trySend(Unit)
                 }
             }
 
@@ -137,6 +166,7 @@ class FeedBridgeService : Service() {
                 if (hasActiveNetworkTransport() || hasInternetConnection()) {
                     runner.onNetworkReconnected()
                     networkSignal.trySend(Unit)
+                    heartbeatSignal.trySend(Unit)
                 } else {
                     BridgeStatusStore.offline("No internet connection")
                 }
@@ -250,8 +280,14 @@ class FeedBridgeService : Service() {
         }
         if (wifiLock?.isHeld != true) {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val wifiMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
             @Suppress("DEPRECATION")
-            wifiLock = wm?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "$packageName:FeedBridgeWifi")?.apply {
+            wifiLock = wm?.createWifiLock(wifiMode, "$packageName:FeedBridgeWifi")?.apply {
                 setReferenceCounted(false)
                 runCatching { acquire() }
                     .onFailure { Log.w(TAG, "Could not acquire feed bridge wifi lock", it) }
@@ -274,6 +310,8 @@ class FeedBridgeService : Service() {
         private const val ACTIVE_DELAY_MS = 250L
         private const val IDLE_DELAY_MS = 100L
         private const val ERROR_DELAY_MS = 10_000L
+        private const val HEARTBEAT_DELAY_MS = 5_000L
+        private const val HEARTBEAT_TIMEOUT_MS = 10_000L
 
         fun start(context: Context) {
             val intent = Intent(context, FeedBridgeService::class.java)

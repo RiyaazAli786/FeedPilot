@@ -116,7 +116,7 @@ class FeedBridgeRunner @Inject constructor(
         }
 
         val now = System.currentTimeMillis()
-        if (now - lastHeartbeatTimeMs >= HEARTBEAT_INTERVAL_MS || lastHeartbeatTimeMs == 0L) {
+        if (now - lastHeartbeatTimeMs >= HEARTBEAT_FALLBACK_INTERVAL_MS || lastHeartbeatTimeMs == 0L) {
             heartbeat()
         }
 
@@ -550,6 +550,6 @@ class FeedBridgeRunner @Inject constructor(
 
     private companion object {
         const val TAG = "FeedBridgeRunner"
-        const val HEARTBEAT_INTERVAL_MS = 5_000L
+        const val HEARTBEAT_FALLBACK_INTERVAL_MS = 10_000L
     }
 }

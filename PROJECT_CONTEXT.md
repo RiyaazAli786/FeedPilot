@@ -1,8 +1,8 @@
 # FeedPilot Project Context
 
-Reviewed against repository source: 2026-12-12.
-Baseline commit: `64b5b16` (Android `v2.0.143`, build `145`).
-Validated with `.NET 10` backend build (`--no-restore`), `FeedPilot.BridgeChecks` (29/29 PASS), and Android `testDebugUnitTest` (90/94 pass, 3 skipped, 4 failed).
+Reviewed against repository source: 2026-12-14.
+Baseline commit: `9452204` (Android `v2.0.144`, build `146`, plus local `FeedBridgeService.cs` account-lock release fix).
+Validated with `.NET 10` backend build (`--no-restore`, 0 errors) and `FeedPilot.BridgeChecks` (25/25 consecutive full runs passing).
 
 ## Purpose and scope
 
@@ -190,10 +190,10 @@ Source wins over older prose. Known discrepancies in existing documents:
 - The performance plan describes missing Room indexes; indexes are now present. Reassess each proposed improvement against current code.
 - Earlier context lists `Implementation.md` and a `scripts/` diagnostic file that were absent from the inspected source inventory.
 
-Verification status (2026-12-12):
+Verification status (2026-12-14):
 - Backend: `dotnet build backend\FeedPilot.sln --no-restore` built successfully with 0 errors (`net10.0`, 3 warnings).
-- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks` passed all 29/29 checks (including multi-device round-robin, private-profile preservation, and response caching).
-- Android Unit Tests: `.\gradlew.bat testDebugUnitTest --no-daemon --console=plain` completed with 90/94 passing, 3 skipped, and 4 failed (`InstagramFeedSessionTest`: 2 failures at lines 79 & 167; `InstagramRepositoryTest`: 2 failures at `InstagramWebClient.kt:2971`).
+- Bridge selection & failover: `dotnet build backend\tests\FeedPilot.BridgeChecks\FeedPilot.BridgeChecks.csproj --no-restore` succeeded (0 errors, 2 warnings) and `FeedPilot.BridgeChecks` passed 25/25 consecutive runs (including `LoadFreshAccountStateAsync` account-lock release & `SelectionGate`/signal ordering).
+- Android Unit Tests (from 2026-12-12 baseline `64b5b16`): `.\gradlew.bat testDebugUnitTest --no-daemon --console=plain` completed with 90/94 passing, 3 skipped, and 4 failed (`InstagramFeedSessionTest`: 2 failures at lines 79 & 167; `InstagramRepositoryTest`: 2 failures at `InstagramWebClient.kt:2971`).
 
 ## Where to start for future changes
 
