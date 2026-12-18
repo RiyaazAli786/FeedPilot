@@ -649,9 +649,10 @@ public record DeviceListItemDto(
     int CloneCount,
     List<DeviceAccountStatusDto>? Accounts = null,
     bool ScreenCastEnabled = true,
-    bool ScreenCastActive = false);
+    bool ScreenCastActive = false,
+    int ScreenCastIntervalSeconds = 60);
 
-public record ToggleScreenCastRequest(bool Enabled);
+public record ToggleScreenCastRequest(bool? Enabled = null, int? IntervalSeconds = null);
 
 public record UploadScreenshotRequest(
     string FrameBase64,
@@ -1045,7 +1046,7 @@ public record BridgeHeartbeatRequest(
     List<string>? Capabilities = null,
     bool BridgeEnabled = true);
 
-public record BridgeHeartbeatResponse(bool Accepted, DateTime ServerTime, int PendingJobs, bool ScreenCastEnabled = true);
+public record BridgeHeartbeatResponse(bool Accepted, DateTime ServerTime, int PendingJobs, bool ScreenCastEnabled = true, int ScreenCastIntervalSeconds = 60);
 
 public record BridgeJobDto(
     Guid Id,

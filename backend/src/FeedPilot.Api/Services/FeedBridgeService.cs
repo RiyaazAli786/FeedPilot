@@ -561,7 +561,8 @@ public class FeedBridgeService : IFeedBridgeService
                 j.AssignedInstallationId == installationId &&
                 (j.Status == FeedBridgeJobStatus.Assigned || j.Status == FeedBridgeJobStatus.Running), ct);
 
-            return new BridgeHeartbeatResponse(true, now, pendingJobs, device.ScreenCastEnabled);
+            var intervalSec = Math.Max(1, device.ScreenCastIntervalSeconds);
+            return new BridgeHeartbeatResponse(true, now, pendingJobs, device.ScreenCastEnabled, intervalSec);
         }
         finally
         {

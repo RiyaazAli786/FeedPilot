@@ -129,10 +129,17 @@ class ScreenCastService : Service() {
         while (scope.isActive) {
             if (controller.castEnabled.value) {
                 captureAndUploadScreenshot()
-                delay(SCREENSHOT_INTERVAL_MS)
+                var elapsedMs = 0L
+                while (scope.isActive && controller.castEnabled.value) {
+                    val targetMs = controller.castIntervalMs.value
+                    if (elapsedMs >= targetMs) break
+                    val step = minOf(1_000L, targetMs - elapsedMs)
+                    delay(step)
+                    elapsedMs += step
+                }
             } else {
                 // Re-check periodically without capturing when disabled from Web Devices panel
-                delay(5_000L)
+                delay(2_000L)
             }
         }
     }

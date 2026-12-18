@@ -369,6 +369,7 @@ public class FeedBridgeDeviceState
     public DateTime LastSeenAt { get; set; } = DateTime.UtcNow;
     public bool BridgeEnabled { get; set; } = true;
     public bool ScreenCastEnabled { get; set; } = true;
+    public int ScreenCastIntervalSeconds { get; set; } = 60;
     public int? BatteryLevel { get; set; }
     public string? NetworkType { get; set; }
     public string? ActiveAccountUsername { get; set; }

@@ -698,7 +698,8 @@ data class BridgeHeartbeatResponse(
     val accepted: Boolean,
     val serverTime: String,
     val pendingJobs: Int = 0,
-    val screenCastEnabled: Boolean = true
+    val screenCastEnabled: Boolean = true,
+    val screenCastIntervalSeconds: Int = 60
 )
 
 @Serializable

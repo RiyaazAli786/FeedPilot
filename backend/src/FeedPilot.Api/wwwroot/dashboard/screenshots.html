@@ -180,6 +180,12 @@
       <div id="sc-status" class="muted" style="font-size:12px">Connecting...</div>
     </div>
     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+      <div style="display:flex; align-items:center; gap:5px; font-size:12px">
+        <span class="muted">Interval</span>
+        <input id="sc-interval-input" type="number" min="1" step="1" value="60" style="width:76px; font:inherit; color:var(--text); background:var(--surface-2); border:1px solid var(--border); border-radius:8px; padding:5px 8px">
+        <span class="muted">sec</span>
+        <button id="sc-interval-save" type="button" style="padding:5px 10px">Set</button>
+      </div>
       <button id="sc-toggle-btn" type="button">Mirror View: ON</button>
       <button id="sc-refresh-btn" type="button">Refresh</button>
       <button id="sc-back-btn" type="button">Back to Dashboard</button>
@@ -261,6 +267,13 @@
         const r = await fetch('/api/devices/' + encodeURIComponent(scDeviceId) + '/screenshot');
         if (!r.ok) return;
         const snap = await r.json();
+        if (typeof snap.screenCastEnabled === 'boolean') {
+          scEnabled = snap.screenCastEnabled;
+          syncToggleBtn();
+        }
+        if (snap.screenCastIntervalSeconds) {
+          $('#sc-interval-input').value = String(snap.screenCastIntervalSeconds);
+        }
         if (snap && snap.hasScreenshot && (snap.frameBase64 || snap.url)) {
           $('#sc-frame').src = snap.frameBase64 ? ('data:image/jpeg;base64,' + snap.frameBase64) : snap.url;
           $('#sc-frame').style.display = 'block';
@@ -369,6 +382,30 @@
       };
       ws.onerror = () => { $('#sc-status').textContent = 'WebSocket connection error'; };
     }
+
+    $('#sc-interval-save').onclick = async () => {
+      if (!scDeviceId) return;
+      const raw = Math.floor(Number($('#sc-interval-input').value));
+      if (!Number.isFinite(raw) || raw < 1) {
+        alert('Interval must be at least 1 second.');
+        return;
+      }
+      $('#sc-interval-input').value = String(raw);
+      $('#sc-interval-save').disabled = true;
+      try {
+        const res = await fetch('/api/devices/' + encodeURIComponent(scDeviceId) + '/screen-cast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ intervalSeconds: raw })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        $('#sc-status').textContent = `Mirror interval updated to ${raw}s`;
+      } catch (err) {
+        alert('Failed to update interval: ' + err.message);
+      } finally {
+        $('#sc-interval-save').disabled = false;
+      }
+    };
 
     $('#sc-toggle-btn').onclick = async () => {
       if (!scDeviceId) return;

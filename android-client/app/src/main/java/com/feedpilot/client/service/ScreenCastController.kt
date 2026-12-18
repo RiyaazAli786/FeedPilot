@@ -20,6 +20,9 @@ class ScreenCastController @Inject constructor() {
     private val _hasProjection = MutableStateFlow(false)
     val hasProjection: StateFlow<Boolean> = _hasProjection.asStateFlow()
 
+    private val _castIntervalMs = MutableStateFlow(60_000L)
+    val castIntervalMs: StateFlow<Long> = _castIntervalMs.asStateFlow()
+
     @Volatile var resultCode: Int = 0
         private set
 
@@ -35,6 +38,10 @@ class ScreenCastController @Inject constructor() {
 
     fun setCastEnabled(enabled: Boolean) {
         _castEnabled.value = enabled
+    }
+
+    fun setCastIntervalSeconds(seconds: Int) {
+        _castIntervalMs.value = seconds.coerceAtLeast(1) * 1000L
     }
 
     fun setViewerCount(count: Int) {

@@ -278,7 +278,8 @@ public class DevicesController : ControllerBase
                     cloneCount,
                     accountsList,
                     bridge?.ScreenCastEnabled ?? true,
-                    ScreenCastHub.HasRecentScreenshot(d.DeviceId, TimeSpan.FromMinutes(2))
+                    ScreenCastHub.HasRecentScreenshot(d.DeviceId, TimeSpan.FromMinutes(2)),
+                    Math.Max(1, bridge?.ScreenCastIntervalSeconds ?? 60)
                 );
             }).ToList();
 
@@ -305,24 +306,37 @@ public class DevicesController : ControllerBase
             .Where(d => d.DeviceId == cleanId)
             .ToListAsync(ct);
 
+        var effectiveEnabled = true;
+        var effectiveInterval = 60;
         foreach (var st in states)
         {
-            st.ScreenCastEnabled = req.Enabled;
+            if (req.Enabled.HasValue)
+                st.ScreenCastEnabled = req.Enabled.Value;
+            if (req.IntervalSeconds.HasValue)
+                st.ScreenCastIntervalSeconds = Math.Max(1, req.IntervalSeconds.Value);
             st.UpdatedAt = DateTime.UtcNow;
+            effectiveEnabled = st.ScreenCastEnabled;
+            effectiveInterval = Math.Max(1, st.ScreenCastIntervalSeconds);
+        }
+        if (states.Count == 0)
+        {
+            if (req.Enabled.HasValue) effectiveEnabled = req.Enabled.Value;
+            if (req.IntervalSeconds.HasValue) effectiveInterval = Math.Max(1, req.IntervalSeconds.Value);
         }
         if (states.Count > 0)
             await _db.SaveChangesAsync(ct);
 
-        if (_screenCastHub is not null)
+        if (_screenCastHub is not null && req.Enabled.HasValue)
         {
-            await _screenCastHub.Clients.Group($"device:{cleanId}").ScreenCastControl(req.Enabled);
+            await _screenCastHub.Clients.Group($"device:{cleanId}").ScreenCastControl(req.Enabled.Value);
         }
 
         return Ok(new
         {
             success = true,
             deviceId = cleanId,
-            screenCastEnabled = req.Enabled,
+            screenCastEnabled = effectiveEnabled,
+            screenCastIntervalSeconds = effectiveInterval,
             screenCastActive = ScreenCastHub.HasRecentScreenshot(cleanId, TimeSpan.FromMinutes(2))
         });
     }
@@ -387,6 +401,13 @@ public class DevicesController : ControllerBase
         if (string.IsNullOrWhiteSpace(cleanId))
             return BadRequest(new { error = "deviceId is required." });
 
+        var deviceState = await _db.FeedBridgeDeviceStates.AsNoTracking()
+            .Where(d => d.DeviceId == cleanId)
+            .OrderByDescending(d => d.LastSeenAt)
+            .FirstOrDefaultAsync(ct);
+        var screenCastEnabled = deviceState?.ScreenCastEnabled ?? true;
+        var screenCastIntervalSeconds = Math.Max(1, deviceState?.ScreenCastIntervalSeconds ?? 60);
+
         var snap = ScreenCastHub.GetLatestScreenshot(cleanId);
         if (snap is not null)
         {
@@ -397,7 +418,9 @@ public class DevicesController : ControllerBase
                 frameBase64 = snap.FrameBase64,
                 width = snap.Width,
                 height = snap.Height,
-                capturedAtUtc = snap.CapturedAtUtc
+                capturedAtUtc = snap.CapturedAtUtc,
+                screenCastEnabled,
+                screenCastIntervalSeconds
             });
         }
 
@@ -406,7 +429,7 @@ public class DevicesController : ControllerBase
             .OrderByDescending(s => s.CapturedAtUtc)
             .FirstOrDefaultAsync(ct);
         if (latest is null)
-            return Ok(new { hasScreenshot = false });
+            return Ok(new { hasScreenshot = false, screenCastEnabled, screenCastIntervalSeconds });
 
         return Ok(new
         {
@@ -415,7 +438,9 @@ public class DevicesController : ControllerBase
             url = latest.RelativeUrl,
             width = latest.Width,
             height = latest.Height,
-            capturedAtUtc = latest.CapturedAtUtc
+            capturedAtUtc = latest.CapturedAtUtc,
+            screenCastEnabled,
+            screenCastIntervalSeconds
         });
     }
 

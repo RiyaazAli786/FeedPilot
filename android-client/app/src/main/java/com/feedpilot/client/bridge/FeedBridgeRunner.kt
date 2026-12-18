@@ -90,6 +90,7 @@ class FeedBridgeRunner @Inject constructor(
                     lastHeartbeatTimeMs = System.currentTimeMillis()
                 }
                 screenCastController?.get()?.setCastEnabled(resp.screenCastEnabled)
+                screenCastController?.get()?.setCastIntervalSeconds(resp.screenCastIntervalSeconds)
                 if (resp.accepted && isBridgeEnabled()) {
                     if (localAccounts.isNotEmpty()) BridgeStatusStore.online()
                     else BridgeStatusStore.error("Add an Instagram account with a saved session to enable bridge actions.")
@@ -247,11 +248,11 @@ class FeedBridgeRunner @Inject constructor(
                         }
                     }
 
-                    if (resolvedFeed.profile?.isPrivate == true) {
+                    val resolvedProfile = resolvedFeed.profile
+                    if (resolvedProfile?.isPrivate == true) {
                         val targetUsername = job.targetUsername?.takeIf { it.isNotBlank() }
                             ?: target.takeIf { it.any { char -> !char.isDigit() } }
-                        val resolvedProfile = resolvedFeed.profile
-                        if (!targetUsername.isNullOrBlank() && resolvedProfile != null &&
+                        if (!targetUsername.isNullOrBlank() &&
                             !resolvedProfile.username.isNullOrBlank() &&
                             !resolvedProfile.username.equals(targetUsername, ignoreCase = true)
                         ) {
