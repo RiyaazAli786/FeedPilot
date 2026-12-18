@@ -194,7 +194,20 @@
     </div>
   </header>
 
-  <main>
+  <div id="sc-pass-gate" style="display:none; position:fixed; inset:0; z-index:100; background:var(--bg); align-items:center; justify-content:center; padding:20px">
+    <form id="sc-pass-form" style="width:min(380px, 100%); background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:24px; box-shadow:var(--shadow-sm); display:flex; flex-direction:column; gap:12px">
+      <div style="font-size:18px; font-weight:700">🔒 Watch Passcode Required</div>
+      <div class="muted" style="font-size:13px">Enter the passcode to view device screenshots.</div>
+      <input id="sc-pass-input" type="password" autocomplete="off" placeholder="Enter passcode" style="width:100%; font:inherit; color:var(--text); background:var(--surface-2); border:1px solid var(--border); border-radius:8px; padding:9px 12px">
+      <div id="sc-pass-error" style="color:var(--danger); font-size:12px; min-height:16px"></div>
+      <div style="display:flex; gap:8px; justify-content:space-between; align-items:center">
+        <button id="sc-pass-back" type="button">&#8592; Back to Dashboard</button>
+        <button type="submit" class="primary">Unlock</button>
+      </div>
+    </form>
+  </div>
+
+  <main id="sc-main" style="display:none">
     <div class="preview-box">
       <img id="sc-frame" alt="Phone Screen">
       <div id="sc-empty" class="muted" style="font-size:13px; text-align:center; padding:28px">
@@ -508,9 +521,62 @@
       }
     };
 
-    loadLatestScreenshot();
-    loadScreenshotHistory();
-    connectViewerSocket();
+    function startScreenshotsViewer() {
+      $('#sc-pass-gate').style.display = 'none';
+      $('#sc-main').style.display = 'flex';
+      loadLatestScreenshot();
+      loadScreenshotHistory();
+      connectViewerSocket();
+    }
+
+    $('#sc-pass-back').onclick = () => {
+      location.href = '/dashboard/';
+    };
+
+    $('#sc-pass-form').onsubmit = async e => {
+      e.preventDefault();
+      const val = $('#sc-pass-input').value;
+      if (!val) {
+        $('#sc-pass-error').textContent = 'Please enter the passcode.';
+        return;
+      }
+      const btn = $('#sc-pass-form button[type="submit"]');
+      btn.disabled = true;
+      $('#sc-pass-error').textContent = '';
+      try {
+        const res = await fetch('/api/devices/watch/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode: val })
+        });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok && body.ok) {
+          startScreenshotsViewer();
+        } else {
+          $('#sc-pass-error').textContent = body.error || 'Incorrect passcode.';
+          $('#sc-pass-input').select();
+        }
+      } catch (err) {
+        $('#sc-pass-error').textContent = 'Verification failed: ' + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    (async () => {
+      try {
+        const res = await fetch('/api/devices/watch/status', { cache: 'no-store' });
+        if (res.ok) {
+          const body = await res.json();
+          if (body && body.unlocked) {
+            startScreenshotsViewer();
+            return;
+          }
+        }
+      } catch { }
+      $('#sc-pass-gate').style.display = 'flex';
+      setTimeout(() => $('#sc-pass-input').focus(), 30);
+    })();
   </script>
 </body>
 

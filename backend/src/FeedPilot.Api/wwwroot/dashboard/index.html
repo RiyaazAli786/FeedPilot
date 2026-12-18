@@ -1992,6 +1992,19 @@
     </div>
   </dialog>
 
+  <dialog id="watch-pass-dlg" style="width:min(380px, 92vw)">
+    <form method="dialog" class="dlg-body" id="watch-pass-form" style="gap:12px">
+      <strong style="font-size:16px">🔒 Watch Passcode</strong>
+      <p class="muted" style="margin:0; font-size:13px">Enter the passcode to open device screenshots.</p>
+      <input id="watch-pass-input" type="password" autocomplete="off" placeholder="Enter passcode" style="width:100%">
+      <div id="watch-pass-error" class="lock-error" style="min-height:16px; margin:0"></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end">
+        <button id="watch-pass-cancel" type="button">Cancel</button>
+        <button id="watch-pass-submit" type="submit" class="primary">Unlock</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg">
     <form method="dialog" class="dlg-body" id="dlg-form">
       <strong id="dlg-title">Manage order</strong>
@@ -3016,13 +3029,65 @@
       return body;
     }
 
-    function openScreenCastViewer(deviceId, deviceModel, initialEnabled) {
+    let pendingWatchUrl = '';
+
+    if (!window._watchPassBound) {
+      window._watchPassBound = true;
+      $('#watch-pass-cancel').onclick = () => $('#watch-pass-dlg').close();
+      $('#watch-pass-form').onsubmit = async e => {
+        e.preventDefault();
+        const val = $('#watch-pass-input').value;
+        if (!val) {
+          $('#watch-pass-error').textContent = 'Please enter the passcode.';
+          return;
+        }
+        const submitBtn = $('#watch-pass-submit');
+        submitBtn.disabled = true;
+        $('#watch-pass-error').textContent = '';
+        try {
+          const res = await fetch('/api/devices/watch/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ passcode: val })
+          });
+          const body = await res.json().catch(() => ({}));
+          if (res.ok && body.ok) {
+            $('#watch-pass-dlg').close();
+            window.location.href = pendingWatchUrl;
+          } else {
+            $('#watch-pass-error').textContent = body.error || 'Incorrect passcode.';
+            $('#watch-pass-input').select();
+          }
+        } catch (err) {
+          $('#watch-pass-error').textContent = 'Verification failed: ' + err.message;
+        } finally {
+          submitBtn.disabled = false;
+        }
+      };
+    }
+
+    async function openScreenCastViewer(deviceId, deviceModel, initialEnabled) {
       const params = new URLSearchParams({
         deviceId: deviceId || '',
         model: (deviceModel && deviceModel.trim()) ? deviceModel.trim() : 'Android Device',
         enabled: initialEnabled !== false ? 'true' : 'false'
       });
-      window.location.href = '/dashboard/screenshots.html?' + params.toString();
+      const targetUrl = '/dashboard/screenshots.html?' + params.toString();
+      try {
+        const res = await fetch('/api/devices/watch/status', { cache: 'no-store' });
+        if (res.ok) {
+          const body = await res.json();
+          if (body && body.unlocked) {
+            window.location.href = targetUrl;
+            return;
+          }
+        }
+      } catch { }
+      pendingWatchUrl = targetUrl;
+      $('#watch-pass-input').value = '';
+      $('#watch-pass-error').textContent = '';
+      $('#watch-pass-dlg').showModal();
+      setTimeout(() => $('#watch-pass-input').focus(), 30);
     }
 
     async function loadDevices() {

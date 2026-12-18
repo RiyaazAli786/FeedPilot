@@ -655,6 +655,8 @@ public record DeviceListItemDto(
 
 public record ToggleScreenCastRequest(bool? Enabled = null, int? IntervalSeconds = null);
 
+public record WatchVerifyRequest(string Passcode);
+
 public record UploadScreenshotRequest(
     string FrameBase64,
     int Width,

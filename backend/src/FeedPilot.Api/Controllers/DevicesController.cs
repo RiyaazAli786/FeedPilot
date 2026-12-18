@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,15 +20,21 @@ public class DevicesController : ControllerBase
     private readonly AppDbContext _db;
     private readonly IHubContext<ScreenCastHub, IScreenCastClient>? _screenCastHub;
     private readonly IWebHostEnvironment? _env;
+    private readonly IConfiguration? _config;
+
+    private const string WatchCookieName = "fp_watch_auth";
+    private static readonly byte[] FallbackWatchSigningKey = RandomNumberGenerator.GetBytes(32);
 
     public DevicesController(
         AppDbContext db,
         IHubContext<ScreenCastHub, IScreenCastClient>? screenCastHub = null,
-        IWebHostEnvironment? env = null)
+        IWebHostEnvironment? env = null,
+        IConfiguration? config = null)
     {
         _db = db;
         _screenCastHub = screenCastHub;
         _env = env;
+        _config = config;
     }
 
     /// <summary>
@@ -715,5 +723,104 @@ public class DevicesController : ControllerBase
 
         return string.IsNullOrWhiteSpace(otherInstance) ||
                string.Equals(canonicalInstance, otherInstance, StringComparison.Ordinal);
+    }
+
+    [AllowAnonymous]
+    [HttpGet("watch/status")]
+    public IActionResult GetWatchStatus()
+    {
+        return Ok(new { unlocked = HasValidWatchCookie() });
+    }
+
+    [AllowAnonymous]
+    [HttpPost("watch/verify")]
+    public IActionResult VerifyWatchPasscode([FromBody] WatchVerifyRequest? req)
+    {
+        var passcode = req?.Passcode ?? string.Empty;
+        if (string.IsNullOrEmpty(passcode))
+            return Unauthorized(new { ok = false, error = "Please enter the passcode." });
+
+        var expectedHex = (_config?["Watch:PasscodeHash"]
+            ?? _config?["WATCH_PASSCODE_HASH"])?.Trim().ToLowerInvariant();
+
+        if (string.IsNullOrWhiteSpace(expectedHex))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { ok = false, error = "Watch passcode is not configured on the server." });
+
+        byte[] expectedBytes;
+        try
+        {
+            expectedBytes = Convert.FromHexString(expectedHex);
+        }
+        catch (FormatException)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError,
+                new { ok = false, error = "Invalid WATCH_PASSCODE_HASH configuration on the server." });
+        }
+
+        var actualBytes = SHA256.HashData(Encoding.UTF8.GetBytes(passcode));
+        if (actualBytes.Length != expectedBytes.Length ||
+            !CryptographicOperations.FixedTimeEquals(actualBytes, expectedBytes))
+        {
+            return Unauthorized(new { ok = false, error = "Incorrect passcode." });
+        }
+
+        var expiresAt = DateTimeOffset.UtcNow.AddHours(12);
+        var token = CreateWatchCookieToken(expiresAt.ToUnixTimeSeconds());
+        Response.Cookies.Append(WatchCookieName, token, new CookieOptions
+        {
+            HttpOnly = true,
+            IsEssential = true,
+            SameSite = SameSiteMode.Lax,
+            Secure = Request.IsHttps,
+            Expires = expiresAt,
+            Path = "/"
+        });
+
+        return Ok(new { ok = true });
+    }
+
+    private byte[] GetWatchSigningKey()
+    {
+        var secret = _config?["Jwt:Secret"] ?? _config?["Admin:ApiKey"];
+        if (!string.IsNullOrWhiteSpace(secret))
+            return SHA256.HashData(Encoding.UTF8.GetBytes("feedpilot-watch:" + secret));
+        return FallbackWatchSigningKey;
+    }
+
+    private string CreateWatchCookieToken(long expiresUnixSeconds)
+    {
+        var payload = expiresUnixSeconds.ToString();
+        using var hmac = new HMACSHA256(GetWatchSigningKey());
+        var sig = hmac.ComputeHash(Encoding.UTF8.GetBytes(payload));
+        return $"{payload}.{Convert.ToHexString(sig).ToLowerInvariant()}";
+    }
+
+    private bool HasValidWatchCookie()
+    {
+        if (!Request.Cookies.TryGetValue(WatchCookieName, out var token) || string.IsNullOrWhiteSpace(token))
+            return false;
+
+        var parts = token.Split('.');
+        if (parts.Length != 2 || !long.TryParse(parts[0], out var expUnix))
+            return false;
+
+        if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() > expUnix)
+            return false;
+
+        byte[] providedSig;
+        try
+        {
+            providedSig = Convert.FromHexString(parts[1]);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        using var hmac = new HMACSHA256(GetWatchSigningKey());
+        var expectedSig = hmac.ComputeHash(Encoding.UTF8.GetBytes(parts[0]));
+        return providedSig.Length == expectedSig.Length &&
+               CryptographicOperations.FixedTimeEquals(providedSig, expectedSig);
     }
 }
