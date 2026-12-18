@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">FeedPilot</string>
+    <string name="accessibility_service_description">For background aliveness on lock screen, enable this permission.</string>
 </resources>

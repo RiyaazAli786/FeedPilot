@@ -22,6 +22,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
@@ -149,15 +151,23 @@ private fun FeedPilotRoot(
         val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
         ) { }
-        val screenCastLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-            androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-        ) { result ->
-            val data = result.data
-            if (result.resultCode == android.app.Activity.RESULT_OK && data != null) {
-                rootViewModel.screenCastController.onPermissionGranted(context, result.resultCode, data)
+        var needsA11y by remember { mutableStateOf(false) }
+        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        androidx.compose.runtime.DisposableEffect(lifecycleOwner, bridgeEnabled, gate) {
+            fun refreshA11y() {
+                needsA11y = gate == AuthGate.Ready && bridgeEnabled &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    !com.feedpilot.client.service.FeedPilotAccessibilityService.isServiceEnabled(context)
             }
+            refreshA11y()
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    refreshA11y()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
-        var promptedScreenCast by remember { mutableStateOf(false) }
         LaunchedEffect(bridgeEnabled, gate) {
             if (bridgeEnabled && Build.VERSION.SDK_INT >= 33 &&
                 androidx.core.content.ContextCompat.checkSelfPermission(context,
@@ -168,15 +178,24 @@ private fun FeedPilotRoot(
                     notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
-            if (gate == AuthGate.Ready && bridgeEnabled &&
-                !rootViewModel.screenCastController.hasProjection.value && !promptedScreenCast) {
-                promptedScreenCast = true
-                val mpm = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE)
-                    as? android.media.projection.MediaProjectionManager
-                if (mpm != null) {
-                    runCatching { screenCastLauncher.launch(mpm.createScreenCaptureIntent()) }
+        }
+        if (needsA11y) {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text("Enable Background Aliveness") },
+                text = {
+                    Text("For background aliveness on lock screen, enable FeedPilot in Accessibility Settings. This permission is compulsory.")
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                    }) {
+                        Text("Open Settings")
+                    }
                 }
-            }
+            )
         }
         val background = MaterialTheme.colorScheme.background
         LaunchedEffect(darkTheme, background) {

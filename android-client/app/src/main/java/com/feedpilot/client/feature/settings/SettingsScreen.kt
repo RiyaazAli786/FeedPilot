@@ -1,13 +1,12 @@
 package com.feedpilot.client.feature.settings
 
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -133,15 +132,6 @@ fun SettingsScreen(
         )
     }
 
-    val screenCastLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val data = result.data
-        if (result.resultCode == Activity.RESULT_OK && data != null) {
-            viewModel.screenCastController.onPermissionGranted(context, result.resultCode, data)
-        }
-    }
-
     Column(
         Modifier
             .fillMaxSize()
@@ -161,10 +151,10 @@ fun SettingsScreen(
                 enabled = settings.bridgeEnabled,
                 onChanged = { enabled ->
                     viewModel.setBridgeEnabled(enabled)
-                    if (enabled && !viewModel.screenCastController.hasProjection.value) {
-                        val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
-                        if (mpm != null) {
-                            screenCastLauncher.launch(mpm.createScreenCaptureIntent())
+                    if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                        !com.feedpilot.client.service.FeedPilotAccessibilityService.isServiceEnabled(context)) {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         }
                     }
                 }

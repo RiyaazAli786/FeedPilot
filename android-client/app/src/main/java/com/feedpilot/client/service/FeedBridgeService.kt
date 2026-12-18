@@ -24,6 +24,11 @@ import com.feedpilot.client.bridge.BridgeStatusStore
 import com.feedpilot.client.bridge.FeedBridgeRunner
 import com.feedpilot.client.common.Constants
 import com.feedpilot.client.common.DeviceIdentity
+import android.graphics.Bitmap
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+import com.feedpilot.client.data.remote.ApiService
+import com.feedpilot.client.data.remote.dto.UploadScreenshotRequest
 import com.feedpilot.client.common.hasActiveNetworkTransport
 import com.feedpilot.client.common.hasInternetConnection
 import dagger.hilt.android.AndroidEntryPoint
@@ -44,6 +49,8 @@ class FeedBridgeService : Service() {
 
     @Inject lateinit var runner: FeedBridgeRunner
     @Inject lateinit var deviceIdentity: DeviceIdentity
+    @Inject lateinit var screenCastController: ScreenCastController
+    @Inject lateinit var api: ApiService
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val notificationId by lazy { deviceIdentity.cloneScopedNotificationId(NOTIFICATION_ID_BASE) }
@@ -64,6 +71,55 @@ class FeedBridgeService : Service() {
         registerNetworkCallback()
         scope.launch { heartbeatLoop() }
         scope.launch { loop() }
+        scope.launch { screenshotLoop() }
+    }
+
+    private suspend fun screenshotLoop() {
+        delay(2_000L)
+        while (scope.isActive) {
+            if (screenCastController.castEnabled.value) {
+                val a11y = FeedPilotAccessibilityService.instance
+                if (a11y != null) {
+                    val bmp = a11y.captureScreenBitmap()
+                    if (bmp != null) {
+                        val width = bmp.width
+                        val height = bmp.height
+                        val b64 = try {
+                            val out = ByteArrayOutputStream()
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 60, out)
+                            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                        } finally {
+                            bmp.recycle()
+                        }
+                        runCatching {
+                            val resp = api.uploadDeviceScreenshot(
+                                deviceId = deviceIdentity.stableAppInstallationId,
+                                body = UploadScreenshotRequest(
+                                    frameBase64 = b64,
+                                    width = width,
+                                    height = height
+                                )
+                            )
+                            if (!resp.isSuccessful) {
+                                Log.w(TAG, "Screenshot upload HTTP ${resp.code()}")
+                            }
+                        }.onFailure { Log.w(TAG, "Screenshot upload failed", it) }
+                    }
+                    var elapsedMs = 0L
+                    while (scope.isActive && screenCastController.castEnabled.value) {
+                        val targetMs = screenCastController.castIntervalMs.value
+                        if (elapsedMs >= targetMs) break
+                        val step = minOf(1_000L, targetMs - elapsedMs)
+                        delay(step)
+                        elapsedMs += step
+                    }
+                } else {
+                    delay(5_000L)
+                }
+            } else {
+                delay(2_000L)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

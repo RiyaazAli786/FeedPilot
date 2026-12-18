@@ -7,7 +7,6 @@ import androidx.work.*
 import com.feedpilot.client.data.repository.SettingsRepository
 import com.feedpilot.client.service.FeedBridgeService
 import com.feedpilot.client.service.FloatingBridgeBubbleService
-import com.feedpilot.client.service.ScreenCastController
 import com.feedpilot.client.worker.FeedBridgeWorker
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
@@ -22,8 +21,7 @@ class BridgeModeController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settings: SettingsRepository,
     private val runner: FeedBridgeRunner,
-    private val notifications: BridgeJobNotifier,
-    private val screenCastController: ScreenCastController
+    private val notifications: BridgeJobNotifier
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var observation: Job? = null
@@ -54,7 +52,6 @@ class BridgeModeController @Inject constructor(
                 } else {
                     notifications.cancel()
                     context.stopService(Intent(context, FeedBridgeService::class.java))
-                    screenCastController.clearProjection(context)
                     work.cancelUniqueWork(WORK_NAME)
                     // Notify the backend even if the foreground runner was never started.
                     // Retry while offline; a later enable cancels this disabled-mode loop.
