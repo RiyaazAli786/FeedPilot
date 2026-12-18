@@ -34,11 +34,18 @@ fi
 
 echo "[server] runtime env"
 # .env.base = uploaded secrets (Jwt, Admin, Telegram...). Override DB + storage for this server.
+EXISTING_WATCH_HASH=""
+if [ -f .env ] && ! grep -qE '^(WATCH_PASSCODE_HASH|Watch__PasscodeHash)=' .env.base; then
+  EXISTING_WATCH_HASH=$(grep -E '^(WATCH_PASSCODE_HASH|Watch__PasscodeHash)=' .env | head -n1 || true)
+fi
 grep -vE '^(DATABASE_URL|AssetStorage__|ASPNETCORE_URLS|PORT)=' .env.base > .env
 {
   echo "DATABASE_URL=postgresql://$DB_USER:$DB_PASS@127.0.0.1:5432/$DB_NAME"
   echo "ASPNETCORE_URLS=http://127.0.0.1:$APP_PORT"
   echo "AssetStorage__Provider=Local"
+  if [ -n "$EXISTING_WATCH_HASH" ]; then
+    echo "$EXISTING_WATCH_HASH"
+  fi
 } >> .env
 chmod 600 .env
 
