@@ -78,7 +78,7 @@ jobs:
               fi
               echo "Push rejected, rebasing onto origin/main (attempt $attempt)..."
               git fetch origin main
-              git rebase -X theirs origin/main
+              git rebase --autostash -X theirs origin/main
             done
             if [ "$pushed" != "true" ]; then
               echo "Failed to push version bump after 3 attempts"
