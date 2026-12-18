@@ -53,6 +53,7 @@ class ScreenCastService : Service() {
     private var imageReader: ImageReader? = null
     private var captureWidth = 540
     private var captureHeight = 960
+    private var lastFrameBase64: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -146,38 +147,51 @@ class ScreenCastService : Service() {
 
     private suspend fun captureAndUploadScreenshot() {
         val reader = imageReader ?: return
-        val image = runCatching { reader.acquireLatestImage() }.getOrNull() ?: return
-        val b64 = try {
-            val plane = image.planes[0]
-            val buffer = plane.buffer
-            val pixelStride = plane.pixelStride
-            val rowStride = plane.rowStride
-            val rowPadding = rowStride - pixelStride * captureWidth
-            val rawBitmap = Bitmap.createBitmap(
-                captureWidth + rowPadding / pixelStride,
-                captureHeight,
-                Bitmap.Config.ARGB_8888
-            )
-            rawBitmap.copyPixelsFromBuffer(buffer)
-            val cropped = if (rowPadding > 0) {
-                Bitmap.createBitmap(rawBitmap, 0, 0, captureWidth, captureHeight).also { rawBitmap.recycle() }
-            } else {
-                rawBitmap
+        var image = runCatching { reader.acquireLatestImage() }.getOrNull()
+        if (image == null && lastFrameBase64 == null) {
+            repeat(5) {
+                delay(300L)
+                image = runCatching { reader.acquireLatestImage() }.getOrNull()
+                if (image != null) return@repeat
             }
+        }
 
-            val out = ByteArrayOutputStream()
-            cropped.compress(Bitmap.CompressFormat.JPEG, 60, out)
-            cropped.recycle()
-            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-        } catch (e: Exception) {
-            Log.w(TAG, "Screenshot capture failed", e)
-            null
-        } finally {
-            image.close()
+        val b64 = if (image != null) {
+            val captured = image!!
+            try {
+                val plane = captured.planes[0]
+                val buffer = plane.buffer
+                val pixelStride = plane.pixelStride
+                val rowStride = plane.rowStride
+                val rowPadding = rowStride - pixelStride * captureWidth
+                val rawBitmap = Bitmap.createBitmap(
+                    captureWidth + rowPadding / pixelStride,
+                    captureHeight,
+                    Bitmap.Config.ARGB_8888
+                )
+                rawBitmap.copyPixelsFromBuffer(buffer)
+                val cropped = if (rowPadding > 0) {
+                    Bitmap.createBitmap(rawBitmap, 0, 0, captureWidth, captureHeight).also { rawBitmap.recycle() }
+                } else {
+                    rawBitmap
+                }
+
+                val out = ByteArrayOutputStream()
+                cropped.compress(Bitmap.CompressFormat.JPEG, 60, out)
+                cropped.recycle()
+                Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP).also { lastFrameBase64 = it }
+            } catch (e: Exception) {
+                Log.w(TAG, "Screenshot capture failed", e)
+                lastFrameBase64
+            } finally {
+                captured.close()
+            }
+        } else {
+            lastFrameBase64
         } ?: return
 
         runCatching {
-            api.uploadDeviceScreenshot(
+            val resp = api.uploadDeviceScreenshot(
                 deviceId = identity.stableAppInstallationId,
                 body = UploadScreenshotRequest(
                     frameBase64 = b64,
@@ -185,6 +199,9 @@ class ScreenCastService : Service() {
                     height = captureHeight
                 )
             )
+            if (!resp.isSuccessful) {
+                Log.w(TAG, "Screenshot upload HTTP ${resp.code()}")
+            }
         }.onFailure { Log.w(TAG, "Screenshot upload failed", it) }
     }
 

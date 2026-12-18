@@ -26,7 +26,8 @@ enum class AuthGate { Checking, Ready, Offline }
 class RootViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val accountRepository: AccountRepository,
-    settingsRepository: SettingsRepository
+    settingsRepository: SettingsRepository,
+    val screenCastController: com.feedpilot.client.service.ScreenCastController
 ) : ViewModel() {
 
     // Local phase of the automatic sign-in; combined with the real login flag below.

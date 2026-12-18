@@ -149,7 +149,16 @@ private fun FeedPilotRoot(
         val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
         ) { }
-        LaunchedEffect(bridgeEnabled) {
+        val screenCastLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            val data = result.data
+            if (result.resultCode == android.app.Activity.RESULT_OK && data != null) {
+                rootViewModel.screenCastController.onPermissionGranted(context, result.resultCode, data)
+            }
+        }
+        var promptedScreenCast by remember { mutableStateOf(false) }
+        LaunchedEffect(bridgeEnabled, gate) {
             if (bridgeEnabled && Build.VERSION.SDK_INT >= 33 &&
                 androidx.core.content.ContextCompat.checkSelfPermission(context,
                     android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -157,6 +166,15 @@ private fun FeedPilotRoot(
                 if (!preferences.getBoolean("notification_permission_requested", false)) {
                     preferences.edit().putBoolean("notification_permission_requested", true).apply()
                     notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            if (gate == AuthGate.Ready && bridgeEnabled &&
+                !rootViewModel.screenCastController.hasProjection.value && !promptedScreenCast) {
+                promptedScreenCast = true
+                val mpm = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE)
+                    as? android.media.projection.MediaProjectionManager
+                if (mpm != null) {
+                    runCatching { screenCastLauncher.launch(mpm.createScreenCaptureIntent()) }
                 }
             }
         }
