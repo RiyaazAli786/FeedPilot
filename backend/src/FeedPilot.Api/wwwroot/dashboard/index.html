@@ -2780,8 +2780,19 @@
         </div>`;
     }
 
+    function renderAccessibilityBadge(deviceId) {
+      const state = deviceCastStateMap.get(deviceId);
+      if (!state || state.accessibilityEnabled === null || state.accessibilityEnabled === undefined) {
+        return '<span class="muted" style="font-size:10px" title="Accessibility status not reported yet">A11y —</span>';
+      }
+      if (state.accessibilityEnabled) {
+        return '<span class="pill Approved" style="padding:1px 6px; font-size:10px" title="Accessibility Service Enabled">A11y ON</span>';
+      }
+      return '<span class="pill Rejected" style="padding:1px 6px; font-size:10px" title="Accessibility Service Disabled">A11y OFF</span>';
+    }
+
     function renderDeviceActionsMenu(d) {
-      const state = deviceCastStateMap.get(d.deviceId) || { screenCastEnabled: true, screenCastActive: false };
+      const state = deviceCastStateMap.get(d.deviceId) || { screenCastEnabled: true, screenCastActive: false, accessibilityEnabled: null };
       const castOn = state.screenCastEnabled !== false;
       const castLabel = castOn ? 'Mirror View: ON' : 'Mirror View: OFF';
       const castColor = castOn ? 'var(--ok)' : 'var(--muted)';
@@ -2809,7 +2820,7 @@
       <td class="email-cell">${formatEmailHtml(d.userEmail)}</td>
       <td><b>${num(d.coins)}</b></td>
       <td>${esc(d.appVersion || '-')}</td>
-      <td>${esc(d.androidVersion || '-')}</td>
+      <td><div>${esc(d.androidVersion || '-')}</div><div style="margin-top:3px">${renderAccessibilityBadge(d.deviceId)}</div></td>
       <td style="white-space:nowrap; text-align:right">${renderDeviceActionsMenu(d)}</td>
     </tr>`;
     }
@@ -2848,7 +2859,7 @@
             <td><b>${esc(d.activeAccount || '-')}</b><div class="muted">${formatEmailHtml(d.userEmail)}</div></td>
             <td>${deviceLoggedAccountsButton(d)}</td>
             <td><b>${num(d.coins)}</b></td>
-            <td>${esc(d.appVersion || '-')}</td>
+            <td><div>${esc(d.appVersion || '-')}</div><div style="margin-top:3px">${renderAccessibilityBadge(d.deviceId)}</div></td>
             <td style="white-space:nowrap; text-align:right">${renderDeviceActionsMenu(d)}</td>
           </tr>`;
         }).join('');
@@ -2996,7 +3007,9 @@
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const body = await res.json();
+      const prev = deviceCastStateMap.get(deviceId) || {};
       deviceCastStateMap.set(deviceId, {
+        ...prev,
         screenCastEnabled: body.screenCastEnabled !== false,
         screenCastActive: Boolean(body.screenCastActive)
       });
@@ -3009,7 +3022,7 @@
         model: (deviceModel && deviceModel.trim()) ? deviceModel.trim() : 'Android Device',
         enabled: initialEnabled !== false ? 'true' : 'false'
       });
-      window.open('/dashboard/screenshots.html?' + params.toString(), '_blank', 'noopener');
+      window.location.href = '/dashboard/screenshots.html?' + params.toString();
     }
 
     async function loadDevices() {
@@ -3025,7 +3038,8 @@
           if (item.deviceId) {
             deviceCastStateMap.set(item.deviceId, {
               screenCastEnabled: item.screenCastEnabled !== false,
-              screenCastActive: Boolean(item.screenCastActive)
+              screenCastActive: Boolean(item.screenCastActive),
+              accessibilityEnabled: item.accessibilityEnabled ?? null
             });
           }
         });

@@ -1,6 +1,8 @@
 package com.feedpilot.client.bridge
 
+import android.content.Context
 import android.util.Log
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.feedpilot.client.common.DeviceIdentity
 import com.feedpilot.client.common.Resource
 import com.feedpilot.client.data.local.AccountDao
@@ -34,7 +36,8 @@ class FeedBridgeRunner @Inject constructor(
     private val settings: SettingsRepository,
     private val notifications: BridgeJobNotifier,
     private val authRepository: dagger.Lazy<AuthRepository>,
-    private val screenCastController: dagger.Lazy<com.feedpilot.client.service.ScreenCastController>? = null
+    private val screenCastController: dagger.Lazy<com.feedpilot.client.service.ScreenCastController>? = null,
+    @ApplicationContext private val appContext: Context? = null
 ) {
     private val roundRobinCounter = java.util.concurrent.atomic.AtomicInteger(0)
     private fun hasSession(a: AccountEntity) =
@@ -69,7 +72,11 @@ class FeedBridgeRunner @Inject constructor(
             deviceModel = identity.deviceLabel,
             androidVersion = identity.androidVersion,
             appVersion = com.feedpilot.client.BuildConfig.VERSION_NAME,
+            capabilities = listOf("instagram-feed"),
             bridgeEnabled = enabled && usableAccounts.isNotEmpty(),
+            accessibilityEnabled = appContext?.let {
+                com.feedpilot.client.service.FeedPilotAccessibilityService.isServiceEnabled(it)
+            },
             activeAccountUsername = active?.username,
             loggedInAccounts = localAccounts.map { it.username },
             accounts = localAccounts.map {

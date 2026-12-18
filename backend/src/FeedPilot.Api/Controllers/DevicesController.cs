@@ -279,7 +279,8 @@ public class DevicesController : ControllerBase
                     accountsList,
                     bridge?.ScreenCastEnabled ?? true,
                     ScreenCastHub.HasRecentScreenshot(d.DeviceId, TimeSpan.FromMinutes(2)),
-                    Math.Max(1, bridge?.ScreenCastIntervalSeconds ?? 60)
+                    Math.Max(1, bridge?.ScreenCastIntervalSeconds ?? 60),
+                    bridge?.AccessibilityEnabled
                 );
             }).ToList();
 

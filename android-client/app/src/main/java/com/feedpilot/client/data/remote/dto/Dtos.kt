@@ -690,7 +690,8 @@ data class BridgeHeartbeatRequest(
     val loggedInAccounts: List<String>? = null,
     val accounts: List<BridgeHeartbeatAccountDto>? = null,
     val capabilities: List<String>? = listOf("instagram-feed"),
-    val bridgeEnabled: Boolean = true
+    val bridgeEnabled: Boolean = true,
+    val accessibilityEnabled: Boolean? = null
 )
 
 @Serializable

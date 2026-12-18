@@ -16,8 +16,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -152,6 +155,7 @@ private fun FeedPilotRoot(
             androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
         ) { }
         var needsA11y by remember { mutableStateOf(false) }
+        var a11ySkipped by rememberSaveable { mutableStateOf(false) }
         val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
         androidx.compose.runtime.DisposableEffect(lifecycleOwner, bridgeEnabled, gate) {
             fun refreshA11y() {
@@ -179,12 +183,52 @@ private fun FeedPilotRoot(
                 }
             }
         }
-        if (needsA11y) {
+        if (needsA11y && !a11ySkipped) {
+            val (deviceGuideTitle, deviceGuideSteps) = remember { accessibilityGuideForDevice() }
             AlertDialog(
-                onDismissRequest = {},
+                onDismissRequest = { a11ySkipped = true },
                 title = { Text("Enable Background Aliveness") },
                 text = {
-                    Text("For background aliveness on lock screen, enable FeedPilot in Accessibility Settings. This permission is compulsory.")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            "For background aliveness on lock screen, enable FeedPilot in Accessibility Settings.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = deviceGuideTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                deviceGuideSteps.forEach { step ->
+                                    Text(
+                                        text = step,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { a11ySkipped = true }) {
+                        Text("Skip")
+                    }
                 },
                 confirmButton = {
                     TextButton(onClick = {
@@ -738,4 +782,52 @@ private fun Modifier.swipeBetweenBottomTabs(
             onDragCancel = { totalDrag = 0f }
         )
     }
+}
+
+private fun accessibilityGuideForDevice(): Pair<String, List<String>> {
+    val manufacturer = Build.MANUFACTURER.orEmpty().trim()
+    val brand = Build.BRAND.orEmpty().trim()
+    val model = Build.MODEL.orEmpty().trim()
+    val vendor = "$manufacturer $brand".lowercase()
+    val deviceTitle = listOf(manufacturer, model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "This Device" }
+
+    val steps = when {
+        vendor.contains("xiaomi") || vendor.contains("redmi") || vendor.contains("poco") -> listOf(
+            "1. Tap \"Open Settings\" below.",
+            "2. Open \"Downloaded apps\" (or \"More downloaded services\").",
+            "3. Tap \"FeedPilot\" and turn ON \"Use FeedPilot\".",
+            "4. If blocked by Restricted Settings: open Settings → Apps → Manage apps → FeedPilot → ⋮ (top-right) → \"Allow restricted settings\", then repeat steps 1–3."
+        )
+        vendor.contains("samsung") -> listOf(
+            "1. Tap \"Open Settings\" below.",
+            "2. Tap \"Installed apps\" (or \"Installed services\").",
+            "3. Select \"FeedPilot\", toggle it ON, and tap \"Allow\".",
+            "4. If greyed out: open Settings → Apps → FeedPilot → ⋮ (top-right) → \"Allow restricted settings\", then repeat steps 1–3."
+        )
+        vendor.contains("oppo") || vendor.contains("realme") -> listOf(
+            "1. Tap \"Open Settings\" below.",
+            "2. Go to \"Downloaded apps\" (or Accessibility → \"Downloaded services\").",
+            "3. Select \"FeedPilot\", turn it ON, and tap \"Allow\".",
+            "4. If restricted: open Settings → Apps → App management → FeedPilot → ⋮ (top-right) → \"Allow restricted settings\"."
+        )
+        vendor.contains("oneplus") -> listOf(
+            "1. Tap \"Open Settings\" below.",
+            "2. Open \"Downloaded apps\" under Accessibility.",
+            "3. Tap \"FeedPilot\", toggle ON, and confirm \"Allow\".",
+            "4. If restricted: open Settings → Apps → App management → FeedPilot → ⋮ → \"Allow restricted settings\"."
+        )
+        vendor.contains("vivo") || vendor.contains("iqoo") -> listOf(
+            "1. Tap \"Open Settings\" below.",
+            "2. Scroll to \"Downloaded services\" or \"Installed services\".",
+            "3. Select \"FeedPilot\", toggle ON, and tap \"Allow\".",
+            "4. If restricted: open Settings → Apps → See all apps → FeedPilot → ⋮ → \"Allow restricted settings\"."
+        )
+        else -> listOf(
+            "1. Tap \"Open Settings\" below.",
+            "2. Scroll to \"Downloaded apps\" and select \"FeedPilot\".",
+            "3. Turn ON \"Use FeedPilot\" and tap \"Allow\".",
+            "4. If restricted on Android 13+: open Settings → Apps → FeedPilot → ⋮ (top-right) → \"Allow restricted settings\", then repeat steps 1–3."
+        )
+    }
+    return "How to enable on $deviceTitle" to steps
 }

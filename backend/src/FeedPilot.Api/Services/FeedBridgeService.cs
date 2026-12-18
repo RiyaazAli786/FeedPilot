@@ -447,6 +447,8 @@ public class FeedBridgeService : IFeedBridgeService
             device.AppVersion = request.AppVersion;
             device.LastSeenAt = now;
             device.BridgeEnabled = request.BridgeEnabled;
+            if (request.AccessibilityEnabled.HasValue)
+                device.AccessibilityEnabled = request.AccessibilityEnabled.Value;
             device.BatteryLevel = request.BatteryLevel;
             device.NetworkType = request.NetworkType;
             device.ActiveAccountUsername = NormalizeUsername(request.ActiveAccountUsername);

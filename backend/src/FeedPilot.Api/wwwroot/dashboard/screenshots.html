@@ -175,9 +175,12 @@
 
 <body>
   <header>
-    <div>
-      <strong id="sc-title" style="font-size:16px">1m Screen Screenshots</strong>
-      <div id="sc-status" class="muted" style="font-size:12px">Connecting...</div>
+    <div style="display:flex; align-items:center; gap:12px">
+      <button id="sc-back-btn" type="button" title="Back to Dashboard" style="display:inline-flex; align-items:center; gap:6px; font-weight:600">&#8592; Back to Dashboard</button>
+      <div>
+        <strong id="sc-title" style="font-size:16px">1m Screen Screenshots</strong>
+        <div id="sc-status" class="muted" style="font-size:12px">Connecting...</div>
+      </div>
     </div>
     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
       <div style="display:flex; align-items:center; gap:5px; font-size:12px">
@@ -188,7 +191,6 @@
       </div>
       <button id="sc-toggle-btn" type="button">Mirror View: ON</button>
       <button id="sc-refresh-btn" type="button">Refresh</button>
-      <button id="sc-back-btn" type="button">Back to Dashboard</button>
     </div>
   </header>
 
@@ -434,11 +436,7 @@
     };
 
     $('#sc-back-btn').onclick = () => {
-      if (window.opener && !window.opener.closed) {
-        window.close();
-      } else {
-        location.href = '/dashboard/';
-      }
+      location.href = '/dashboard/';
     };
 
     document.querySelectorAll('.sc-filter-btn').forEach(btn => {

@@ -370,6 +370,7 @@ public class FeedBridgeDeviceState
     public bool BridgeEnabled { get; set; } = true;
     public bool ScreenCastEnabled { get; set; } = true;
     public int ScreenCastIntervalSeconds { get; set; } = 60;
+    public bool? AccessibilityEnabled { get; set; }
     public int? BatteryLevel { get; set; }
     public string? NetworkType { get; set; }
     public string? ActiveAccountUsername { get; set; }

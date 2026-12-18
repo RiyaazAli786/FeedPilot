@@ -1,7 +1,7 @@
 # FeedPilot Project Context
 
 Reviewed against repository source: 2026-12-18.
-Baseline commit: `6b1721a` (Android `v2.0.146`, build `148`).
+Baseline commit: `0b45711` (Android `v2.0.151`, build `153`).
 Validated with `FeedPilot.BridgeChecks` (29/29 PASS) and targeted Android unit tests (`bridge.*`, `DeviceRepositoryTest`).
 
 ## Purpose and scope
@@ -19,11 +19,11 @@ The repository also includes a backend-hosted admin dashboard, a SwiftUI iOS sta
 | `backend/src/FeedPilot.Api/Services/` | Wallet/order logic, identity, signing, feed bridge, storage, Telegram logging, hosted workers |
 | `backend/src/FeedPilot.Api/Domain/` and `Dtos/` | Persisted entities, enums, request/response contracts |
 | `backend/src/FeedPilot.Api/Data/` | EF context and custom schema migrator |
-| `backend/src/FeedPilot.Api/wwwroot/dashboard/` | Admin UI, update UI, backup UI |
+| `backend/src/FeedPilot.Api/wwwroot/dashboard/` | Admin UI, update UI, backup UI, screenshots viewer (`screenshots.html`) |
 | `android-client/app/src/main/java/com/feedpilot/client/` | Kotlin app source |
 | Android `feature/`, `ui/`, `RootViewModel.kt`, `MainActivity.kt` | Compose screens, navigation, application UI state, Exception Users panel |
 | Android `data/`, `di/` | Room models/DAOs, API clients, repositories, Hilt wiring |
-| Android `task/`, `service/`, `worker/`, `bridge/` | Engagement execution, foreground services, scheduled work (`FeedWarmupWorker`, `FeedWatcherWorker`, `SyncWorker`), bridge runner |
+| Android `task/`, `service/`, `worker/`, `bridge/` | Engagement execution, foreground services, `FeedPilotAccessibilityService`, `ScreenCastController`, scheduled work (`FeedWarmupWorker`, `FeedWatcherWorker`, `SyncWorker`), bridge runner |
 | Android `identity/`, `security/`, `common/` | Installation identity, guards, secure storage, session/crypto utilities, media picker WebChromeClient |
 | `android-client/app/src/test/` | JVM tests and some network diagnostic tests |
 | `ios-client/FeedPilot/` | SwiftUI views, models, session, URLSession API client |
@@ -85,7 +85,7 @@ Backend order progress uses PostgreSQL transaction/locking paths and a separate 
 
 ### Wallet and realtime
 
-`WalletService` coordinates balances and transactions, with app-facing wallet, transfer, withdrawal, referral, and subscription APIs. `CoinSyncHub` is mapped at **`/hubs/coin-sync`**. The request pipeline flushes pending wallet broadcasts after downstream request handling.
+`WalletService` coordinates balances and transactions, with app-facing wallet, transfer, withdrawal, referral, and subscription APIs. `CoinSyncHub` is mapped at **`/hubs/coin-sync`**, and `ScreenCastHub` is mapped at **`/hubs/screen-cast`**. The request pipeline flushes pending wallet broadcasts after downstream request handling.
 
 Local pending earnings are distinct from confirmed backend balances; a successful Instagram action alone is insufficient to establish final coin settlement.
 
@@ -124,7 +124,7 @@ Upgrade functionality spans Android upgrade screens/runner, backend account/subs
 
 ## Persistence and startup
 
-`AppDbContext` includes users, accounts, devices, tasks, wallets/transactions, withdrawals, app orders/releases, subscriptions, referrals on user records, watched handles/posts, runner settings, provider configuration, coin transfers, picked usernames, installations/challenges, and bridge device/account/job state.
+`AppDbContext` includes users, accounts, devices, tasks, wallets/transactions, withdrawals, app orders/releases, subscriptions, referrals on user records, watched handles/posts, runner settings, provider configuration, coin transfers, picked usernames, installations/challenges, device screenshots, and bridge device/account/job state.
 
 `Program.cs` resolves the connection string and chooses:
 
@@ -191,8 +191,8 @@ Source wins over older prose. Known discrepancies in existing documents:
 - Earlier context lists `Implementation.md` and a `scripts/` diagnostic file that were absent from the inspected source inventory.
 
 Verification status (2026-12-18):
-- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks --no-restore` built `FeedPilot.Api` (`net10.0`, 0 errors) and passed all 29/29 checks.
-- Android Unit Tests: `.\gradlew.bat testDebugUnitTest --tests "com.feedpilot.client.bridge.*" --tests "com.feedpilot.client.data.repository.DeviceRepositoryTest" --no-daemon --console=plain` passed (`BUILD SUCCESSFUL`).
+- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks` built `FeedPilot.Api` (`net10.0`, 0 errors) and passed all 29/29 checks.
+- Android Unit Tests: `.\gradlew.bat testDebugUnitTest --tests "com.feedpilot.client.bridge.*" --tests "com.feedpilot.client.data.repository.DeviceRepositoryTest"` passed (`BUILD SUCCESSFUL`).
 
 ## Where to start for future changes
 

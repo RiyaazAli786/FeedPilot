@@ -650,7 +650,8 @@ public record DeviceListItemDto(
     List<DeviceAccountStatusDto>? Accounts = null,
     bool ScreenCastEnabled = true,
     bool ScreenCastActive = false,
-    int ScreenCastIntervalSeconds = 60);
+    int ScreenCastIntervalSeconds = 60,
+    bool? AccessibilityEnabled = null);
 
 public record ToggleScreenCastRequest(bool? Enabled = null, int? IntervalSeconds = null);
 
@@ -1044,7 +1045,8 @@ public record BridgeHeartbeatRequest(
     List<string>? LoggedInAccounts = null,
     List<BridgeHeartbeatAccountDto>? Accounts = null,
     List<string>? Capabilities = null,
-    bool BridgeEnabled = true);
+    bool BridgeEnabled = true,
+    bool? AccessibilityEnabled = null);
 
 public record BridgeHeartbeatResponse(bool Accepted, DateTime ServerTime, int PendingJobs, bool ScreenCastEnabled = true, int ScreenCastIntervalSeconds = 60);
 

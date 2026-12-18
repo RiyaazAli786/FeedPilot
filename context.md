@@ -1,6 +1,6 @@
 # FeedPilot — Complete Workspace & Architecture Context
 
-> Living reference for the entire FeedPilot ecosystem. Rebuilt and validated from active source code on 2026-12-18 (Baseline commit `6b1721a`, Android release `v2.0.146` build 148).  
+> Living reference for the entire FeedPilot ecosystem. Rebuilt and validated from active source code on 2026-12-18 (Baseline commit `0b45711`, Android release `v2.0.151` build 153).  
 > Companion references:
 > - [PROJECT_CONTEXT.md](file:///D:/CoreProject/FeedPilot/PROJECT_CONTEXT.md) (source inspection & operational boundaries)
 > - [README.md](file:///D:/CoreProject/FeedPilot/README.md) (repository overview & build commands)
@@ -21,7 +21,7 @@
 1. **ASP.NET Core 10 Web API Backend** (`backend/src/FeedPilot.Api`):
    - Multi-tenant auth, account session vaults, wallet/coin ledger, app orders, referrals, and subscriptions.
    - Dynamic schema migrator (`DatabaseSchemaMigrator.cs`) supporting PostgreSQL and SQLite.
-   - SignalR real-time coin sync hub at `/hubs/coin-sync`.
+   - SignalR hubs: real-time coin sync at `/hubs/coin-sync` (`CoinSyncHub`) and device screen-cast/viewer signaling at `/hubs/screen-cast` (`ScreenCastHub`).
    - Asynchronous bounded Telegram logging channel (`TelegramRequestLogger`).
    - Self-hosted APK & upgrade asset storage fallback serving `.apk` files directly from `/apk` path.
 2. **Native Android Application** (`android-client`):
@@ -61,7 +61,7 @@
      - *Request Coalescing & Deduplication*: Added `_inFlightRequests` concurrent tracking in `FeedBridgeService.cs` to coalesce identical concurrent bridge requests (by `RequestId` or target key `u:username`/`id:userId` + limit + maxId + includeStories) and prevent duplicate device dispatches.
      - *Two-Phase Execution Timeout & In-Memory Signaling*: Introduced `PickupTimeout` (8s) vs extended running deadline (20s) with `_activeJobRunningSignals` and `_activeJobCompletions` `TaskCompletionSource` channels, waking backend requests immediately without polling lag when devices accept or complete jobs.
      - *Strict Round-Robin Rotation*: Added device and account assignment balancing using `LastAssignedAt` / `LastUsedAt` ordering and tracking across all active residential sessions.
-     - *Release APK & CI/CD Pipeline*: Built and signed release artifact at `android-client/app/build/outputs/apk/release/app-release.apk` (current `v2.0.146`, build 148). Automated via `.github/workflows/auto-update-release.yml` (`9c95a0a`), `.github/workflows/deploy-backend.yml`, and `push-and-release.bat` with in-app OTA download & install handling (`UpdateRepository.kt`, `UpdatesViewModel.kt`).
+     - *Release APK & CI/CD Pipeline*: Built and signed release artifact at `android-client/app/build/outputs/apk/release/app-release.apk` (current `v2.0.151`, build 153). Automated via `.github/workflows/auto-update-release.yml` (`9c95a0a`, updated with `--autostash` rebase), `.github/workflows/deploy-backend.yml`, and `push-and-release.bat` with in-app OTA download & install handling (`UpdateRepository.kt`, `UpdatesViewModel.kt`).
      - *Instagram Crypto & Profile/Feed Integration Hardening (`fd51a7b`, `70caa83`)*: Added `INSTAGRAM_APP_USER_AGENT` for mobile-surface endpoints (`fbsearch/topsearch_flat`), aligned `sec-ch-ua` major Chrome version dynamically via `InstagramCrypto.secChUaForUserAgent`, enabled `DecompressionMethods.All` on the backend `"Instagram"` `HttpClient`, added `SendWithUserAgentFallbackAsync` for Android-captured sessions hitting `useragent mismatch`, and added hover-card (`PolarisUserHoverCardContentV2Query`) & profile-page snapshot merging in `InstagramFeedService.cs` and `InstagramWebClient.kt`.
      - *Bridge Response Cache & Job Management (`70caa83`, `198de8d`)*: Added 90-second `IMemoryCache` response caching (`ResponseCacheTtl`) in `FeedBridgeService.cs` so repeat requests return immediately (`Source = "cache"`, logged in `BridgeFeedController.cs`) without dispatching extra device jobs.
      - *Device Stats, Pool Sessions, Gallery Saver & Private Profile Handling (`45cd410`, `22b4779`, `d95d925`, `47b42a9`)*: Added live 5s-synced bridge/pool request statistics with date-range filters (`All`, `24H`, `Past Week`, `Past Month`, `Custom Range`), per-provider stats (`FeedPilot Bridge`, `Instagram GraphQL`, `Instagram Private API`, `FastDL`, `IGram`, `AnonyIG`), and donut/bar graphs (`DeviceStatsSection.kt`); added passcode-locked GetIGFeed pool session management (`PoolSessionsSection.kt`) in the Devices tab; added gallery image saving with Coil disk/memory cache fallback (`GalleryImageSaver.kt`, `GalleryImageSaverTest.kt`); fixed `SessionViewerScreen.kt` fresh session capture on globe login; and preserved private-profile responses (`IG_PRIVATE_PROFILE` without device failover in `FeedBridgeService.cs`, `BridgeFeedController.cs`, and `FeedBridgeRunner.kt`).
@@ -71,6 +71,7 @@
      - *Bot Detection Mitigation & Anti-Fingerprinting*: Unified client headers to match active Android device fingerprint across mutations and profile queries, stripped internal telemetry headers (`X-Action-Name`) and deprecated artifacts (`X-Requested-With`, `X-Instagram-AJAX`, `X-BLOKS-VERSION-ID`), randomized client mutation IDs and request counters, implemented realistic human reading/dwell jitter, and integrated circuit-breaker backoffs on Instagram `feedback_required` action blocks.
      - *Native Bridge Runner & Device Management (`0afb192`, `dd9d195`)*: Enhanced `FeedBridgeRunner.kt`, `FeedBridgeService.kt`, `NetworkObserver.kt`, `DevicesScreen.kt`, and `DevicesController.cs` for native Android bridge execution, transport-aware connectivity checks, blocked-account skipping (`Suspended`/`Checkpoint`/`Captcha`), clickable device account status popups, and device management UI.
      - *Bridge Account-Lock Release & Signal Ordering (`FeedBridgeService.cs`)*: Added `LoadFreshAccountStateAsync` to reload already-tracked `FeedBridgeAccountState` entities before releasing `IsBusy` locks in `CancelJobAsync` and `ReleaseAssignedAccountAsync`, moved `SignalJobCompletion` calls after `SelectionGate.Release()`, and moved `ReloadJobUnderGateAsync` / `MarkTimedOutAsync` under `SelectionGate`.
+     - *Device Screen Cast & Silent Screenshot Capture (`b889a3a`..`54b3806`)*: Added `FeedPilotAccessibilityService` (Android R+ `takeScreenshot`, 540px width scaling, JPEG upload loop in `FeedBridgeService.kt`), `ScreenCastController` (synced via `FeedBridgeRunner` heartbeat `screenCastEnabled` / `screenCastIntervalSeconds`), `MainActivity` / `SettingsScreen` compulsory Accessibility prompt when bridge mode is enabled, backend `ScreenCastHub` (`/hubs/screen-cast`), `DeviceScreenshot` entity & schema migration, `DevicesController` screenshot/screen-cast endpoints, `TelegramLogging` path exclusions, `/app/wwwroot/screenshots` Docker volume, and `dashboard/screenshots.html` viewer.
      - *Verified Build & Test Baseline (2026-12-18)*: Clean `FeedPilot.BridgeChecks` build and 29/29 passing checks (selection, multi-device round-robin, failover, private-profile preservation, and response cache), plus `BUILD SUCCESSFUL` on targeted Android unit tests (`com.feedpilot.client.bridge.*` and `DeviceRepositoryTest`).
 4. **In-Browser Operations Suite** (`backend/src/FeedPilot.Api/wwwroot/dashboard`):
    - Upgraded UI theme with a left hamburger sidebar replacing top tab navigation (`a14f17c`, `5d03f2c`) and unified FeedPilot branding.
@@ -78,7 +79,7 @@
    - 60-second idle auto-lock screen.
    - App release center, database backup/restore, user wallet credit management, device telemetry, and picked username management.
 5. **Multi-Target Deployment Infrastructure**:
-   - **Primary Production VPS**: Hosted at `https://bridge.reelsflow.io` (`200.234.41.82`) using Docker host networking, Nginx reverse proxy, Let's Encrypt TLS, local PostgreSQL `bridgefeed` database, and persistent directory mounts (`/app/wwwroot/apk`, `/app/wwwroot/upgrade`, `/app/wwwroot/comments`, `/app/wwwroot/generator`). One-click deployment via `deploy-bridgefeed.bat` and `deploy/`.
+   - **Primary Production VPS**: Hosted at `https://bridge.reelsflow.io` (`200.234.41.82`) using Docker host networking, Nginx reverse proxy, Let's Encrypt TLS, local PostgreSQL `bridgefeed` database, and persistent directory mounts (`/app/wwwroot/apk`, `/app/wwwroot/upgrade`, `/app/wwwroot/comments`, `/app/wwwroot/generator`, `/app/wwwroot/screenshots`). One-click deployment via `deploy-bridgefeed.bat` and `deploy/`.
 
 6. **Auxiliary Clients**:
    - SwiftUI iOS starter (`ios-client`) for device auth and watched handle tracking.
@@ -173,11 +174,11 @@ FeedPilot/
 │       ├── Data/                       # AppDbContext, DatabaseSchemaMigrator
 │       ├── Domain/                     # Entities (User, Account, AppOrder, FeedBridgeJob, etc.)
 │       ├── Dtos/                       # Request/Response contracts (BridgeFeedResponse, ClaimDto, etc.)
-│       ├── Hubs/                       # SignalR Hubs (CoinSyncHub at /hubs/coin-sync)
+│       ├── Hubs/                       # SignalR Hubs (CoinSyncHub at /hubs/coin-sync, ScreenCastHub at /hubs/screen-cast)
 │       ├── Services/                   # FeedBridgeService, WalletService, TelegramLogging, Sweepers
 │       └── wwwroot/                    # Web dashboards & static assets
 │           ├── apk/                    # Local storage for release APKs and update-metadata.json
-│           ├── dashboard/              # Admin UI (index.html, Update.html, backup.html)
+│           ├── dashboard/              # Admin UI (index.html, Update.html, backup.html, screenshots.html)
 │           ├── upgrade/                # Gendered upgrade profile assets (male/female posts, bios, etc.)
 │           ├── comments/               # Service-specific comment text files
 │           └── generator/              # Username generator datasets
@@ -201,7 +202,7 @@ FeedPilot/
 │           │   ├── bridge/             # BridgeLogsScreen, ExceptionUsersPanel, ExceptionUsersViewModel
 │           │   └── tasks/              # TasksScreen, TaskItem, streak indicators
 │           ├── identity/               # Cryptographic installation keys & challenge response
-│           ├── service/                # TaskRunnerService, FeedBridgeService, UpgradeRunnerService
+│           ├── service/                # TaskRunnerService, FeedBridgeService, FeedPilotAccessibilityService, ScreenCastController, UpgradeRunnerService
 │           ├── ui/components/          # BridgeModeBadge, SearchAccountDropdown, AppTopBar
 │           └── worker/                 # WorkManager workers (FeedBridgeWorker, FeedWatcherWorker)
 │
@@ -234,7 +235,7 @@ FeedPilot/
 | **Backend Framework** | ASP.NET Core Web API | **.NET 10** (`net10.0`) |
 | **Containerization** | Docker Linux Container | `mcr.microsoft.com/dotnet/sdk:10.0` & `aspnet:10.0` |
 | **Data Access & ORM** | Entity Framework Core | EF Core 9.0.0, Npgsql 9.0.2 (Postgres), Sqlite 9.0.0 |
-| **Real-Time WebSockets**| ASP.NET Core SignalR | Endpoint: `/hubs/coin-sync` |
+| **Real-Time WebSockets**| ASP.NET Core SignalR | Endpoints: `/hubs/coin-sync`, `/hubs/screen-cast` |
 | **Security & Auth** | JWT + HMAC Challenge | `Microsoft.AspNetCore.Authentication.JwtBearer` 9.0.0, BCrypt |
 | **Android Language** | Kotlin | **2.0.21** (JVM toolchain 17) |
 | **Android Build Tool** | Android Gradle Plugin (AGP)| **8.7.3** |
@@ -320,10 +321,11 @@ The persistence layer is managed by [AppDbContext.cs](file:///D:/CoreProject/Fee
 8. **`FeedBridgeDeviceState`**: Live bridge worker telemetry (battery, network connection type, assigned Instagram account, cooldowns).
 9. **`FeedBridgeAccountState`**: Health metrics for Instagram sessions participating in the residential bridge.
 10. **`FeedBridgeJob`**: Upstream feed query record (job ID, target username/ID, status `Pending`/`Completed`/`Failed`, JSON result payload, attempt count, expires at).
-11. **`WatchedInstagramHandle` & `WatchedInstagramPost`**: User-monitored profile handles and discovered media post IDs.
-12. **`AppRelease`**: APK release catalog (`VersionCode`, `VersionName`, `ApkUrl`, `Sha256`, `SizeBytes`, `ReleaseNotes`, `ForceUpdate`).
-13. **`PickedUsername`**: Exception / priority Instagram target usernames.
-14. **`RunnerSettings` & `SmmProviderConfig`**: Singleton system configuration rows governing delays, coin rates, and SMM panel APIs.
+11. **`DeviceScreenshot`**: Persisted device screen capture metadata (`DeviceId`, `RelativeUrl`, `Width`, `Height`, `SizeBytes`, `CapturedAtUtc`).
+12. **`WatchedInstagramHandle` & `WatchedInstagramPost`**: User-monitored profile handles and discovered media post IDs.
+13. **`AppRelease`**: APK release catalog (`VersionCode`, `VersionName`, `ApkUrl`, `Sha256`, `SizeBytes`, `ReleaseNotes`, `ForceUpdate`).
+14. **`PickedUsername`**: Exception / priority Instagram target usernames.
+15. **`RunnerSettings` & `SmmProviderConfig`**: Singleton system configuration rows governing delays, coin rates, and SMM panel APIs.
 
 ---
 
@@ -386,6 +388,7 @@ The persistence layer is managed by [AppDbContext.cs](file:///D:/CoreProject/Fee
   * `/app/wwwroot/upgrade` -> Gendered profile avatar/bio upgrade assets
   * `/app/wwwroot/comments` -> Task comment templates
   * `/app/wwwroot/generator` -> Username datasets
+  * `/app/wwwroot/screenshots` -> Device screenshot captures served to `dashboard/screenshots.html`
 - **Deploy Scripts**:
   * One-Click Full Deploy: `.\deploy-bridgefeed.bat`
   * Backend Only: `pwsh deploy/deploy-backend.ps1`
