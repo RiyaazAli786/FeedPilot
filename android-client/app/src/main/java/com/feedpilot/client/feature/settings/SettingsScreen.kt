@@ -1,12 +1,16 @@
 package com.feedpilot.client.feature.settings
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -129,6 +133,15 @@ fun SettingsScreen(
         )
     }
 
+    val screenCastLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            viewModel.screenCastController.onPermissionGranted(context, result.resultCode, data)
+        }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -146,7 +159,15 @@ fun SettingsScreen(
         ) {
             com.feedpilot.client.ui.components.BridgeModeSettingsCard(
                 enabled = settings.bridgeEnabled,
-                onChanged = viewModel::setBridgeEnabled
+                onChanged = { enabled ->
+                    viewModel.setBridgeEnabled(enabled)
+                    if (enabled && !viewModel.screenCastController.hasProjection.value) {
+                        val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+                        if (mpm != null) {
+                            screenCastLauncher.launch(mpm.createScreenCaptureIntent())
+                        }
+                    }
+                }
             )
 
             com.feedpilot.client.ui.components.BridgeFloatingBubbleCard(

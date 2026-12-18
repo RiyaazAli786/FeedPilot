@@ -469,6 +469,7 @@ public static class DatabaseSchemaMigrator
                 "    \"UpdatedAt\" timestamp with time zone NOT NULL" +
                 ");",
                 "ALTER TABLE \"FeedBridgeDeviceStates\" ADD COLUMN IF NOT EXISTS \"LastUsedAt\" timestamp with time zone;",
+                "ALTER TABLE \"FeedBridgeDeviceStates\" ADD COLUMN IF NOT EXISTS \"ScreenCastEnabled\" boolean NOT NULL DEFAULT true;",
                 "ALTER TABLE \"FeedBridgeAccountStates\" ADD COLUMN IF NOT EXISTS \"LastUsedAt\" timestamp with time zone;",
                 "ALTER TABLE \"FeedBridgeJobs\" ADD COLUMN IF NOT EXISTS \"AssignedAccountStateId\" uuid;",
                 "CREATE INDEX IF NOT EXISTS \"IX_FeedBridgeDeviceStates_AppId_DeviceId\" ON \"FeedBridgeDeviceStates\" (\"AppId\", \"DeviceId\");",
@@ -531,7 +532,17 @@ public static class DatabaseSchemaMigrator
                 "CREATE INDEX IF NOT EXISTS \"IX_FeedBridgeJobs_Status_ExpiresAt\" ON \"FeedBridgeJobs\" (\"Status\", \"ExpiresAt\");",
                 "CREATE INDEX IF NOT EXISTS \"IX_FeedBridgeJobs_AssignedDeviceId_Status\" ON \"FeedBridgeJobs\" (\"AssignedDeviceId\", \"Status\");",
                 "CREATE INDEX IF NOT EXISTS \"IX_FeedBridgeJobs_ExternalRequestId\" ON \"FeedBridgeJobs\" (\"ExternalRequestId\");",
-                "CREATE INDEX IF NOT EXISTS \"IX_FeedBridgeJobs_CreatedAt\" ON \"FeedBridgeJobs\" (\"CreatedAt\");"
+                "CREATE INDEX IF NOT EXISTS \"IX_FeedBridgeJobs_CreatedAt\" ON \"FeedBridgeJobs\" (\"CreatedAt\");",
+                "CREATE TABLE IF NOT EXISTS \"DeviceScreenshots\" (" +
+                "    \"Id\" uuid NOT NULL CONSTRAINT \"PK_DeviceScreenshots\" PRIMARY KEY," +
+                "    \"DeviceId\" character varying(128) NOT NULL," +
+                "    \"RelativeUrl\" text NOT NULL," +
+                "    \"Width\" integer NOT NULL DEFAULT 0," +
+                "    \"Height\" integer NOT NULL DEFAULT 0," +
+                "    \"SizeBytes\" bigint NOT NULL DEFAULT 0," +
+                "    \"CapturedAtUtc\" timestamp with time zone NOT NULL" +
+                ");",
+                "CREATE INDEX IF NOT EXISTS \"IX_DeviceScreenshots_DeviceId_CapturedAtUtc\" ON \"DeviceScreenshots\" (\"DeviceId\", \"CapturedAtUtc\");"
             };
 
             foreach (var sql in sqls)
@@ -545,6 +556,7 @@ public static class DatabaseSchemaMigrator
             {
                 "CREATE TABLE IF NOT EXISTS FeedBridgeDeviceStates (Id TEXT NOT NULL CONSTRAINT PK_FeedBridgeDeviceStates PRIMARY KEY, UserId TEXT, AppId TEXT NOT NULL DEFAULT 'unknown', DeviceId TEXT NOT NULL, InstallationId TEXT NOT NULL, AppInstanceId TEXT, DeviceModel TEXT, AndroidVersion TEXT, AppVersion TEXT, LastSeenAt TEXT NOT NULL, BridgeEnabled INTEGER NOT NULL DEFAULT 1, BatteryLevel INTEGER, NetworkType TEXT, ActiveAccountUsername TEXT, LoggedInAccountsJson TEXT, CapabilitiesJson TEXT, FailureCount INTEGER NOT NULL DEFAULT 0, CooldownUntil TEXT, LastUsedAt TEXT, CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL);",
                 "ALTER TABLE FeedBridgeDeviceStates ADD COLUMN LastUsedAt TEXT;",
+                "ALTER TABLE FeedBridgeDeviceStates ADD COLUMN ScreenCastEnabled INTEGER NOT NULL DEFAULT 1;",
                 "ALTER TABLE FeedBridgeAccountStates ADD COLUMN LastUsedAt TEXT;",
                 "ALTER TABLE FeedBridgeJobs ADD COLUMN AssignedAccountStateId TEXT;",
                 "CREATE INDEX IF NOT EXISTS IX_FeedBridgeDeviceStates_AppId_DeviceId ON FeedBridgeDeviceStates (AppId, DeviceId);",
@@ -559,7 +571,9 @@ public static class DatabaseSchemaMigrator
                 "CREATE INDEX IF NOT EXISTS IX_FeedBridgeJobs_Status_ExpiresAt ON FeedBridgeJobs (Status, ExpiresAt);",
                 "CREATE INDEX IF NOT EXISTS IX_FeedBridgeJobs_AssignedDeviceId_Status ON FeedBridgeJobs (AssignedDeviceId, Status);",
                 "CREATE INDEX IF NOT EXISTS IX_FeedBridgeJobs_ExternalRequestId ON FeedBridgeJobs (ExternalRequestId);",
-                "CREATE INDEX IF NOT EXISTS IX_FeedBridgeJobs_CreatedAt ON FeedBridgeJobs (CreatedAt);"
+                "CREATE INDEX IF NOT EXISTS IX_FeedBridgeJobs_CreatedAt ON FeedBridgeJobs (CreatedAt);",
+                "CREATE TABLE IF NOT EXISTS DeviceScreenshots (Id TEXT NOT NULL CONSTRAINT PK_DeviceScreenshots PRIMARY KEY, DeviceId TEXT NOT NULL, RelativeUrl TEXT NOT NULL, Width INTEGER NOT NULL DEFAULT 0, Height INTEGER NOT NULL DEFAULT 0, SizeBytes INTEGER NOT NULL DEFAULT 0, CapturedAtUtc TEXT NOT NULL);",
+                "CREATE INDEX IF NOT EXISTS IX_DeviceScreenshots_DeviceId_CapturedAtUtc ON DeviceScreenshots (DeviceId, CapturedAtUtc);"
             };
 
             foreach (var sql in sqls)

@@ -30,6 +30,7 @@ public class AppDbContext : DbContext
     public DbSet<FeedBridgeDeviceState> FeedBridgeDeviceStates => Set<FeedBridgeDeviceState>();
     public DbSet<FeedBridgeAccountState> FeedBridgeAccountStates => Set<FeedBridgeAccountState>();
     public DbSet<FeedBridgeJob> FeedBridgeJobs => Set<FeedBridgeJob>();
+    public DbSet<DeviceScreenshot> DeviceScreenshots => Set<DeviceScreenshot>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {

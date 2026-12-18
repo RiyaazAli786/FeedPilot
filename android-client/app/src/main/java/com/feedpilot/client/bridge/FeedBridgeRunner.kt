@@ -33,7 +33,8 @@ class FeedBridgeRunner @Inject constructor(
     private val identity: DeviceIdentity,
     private val settings: SettingsRepository,
     private val notifications: BridgeJobNotifier,
-    private val authRepository: dagger.Lazy<AuthRepository>
+    private val authRepository: dagger.Lazy<AuthRepository>,
+    private val screenCastController: dagger.Lazy<com.feedpilot.client.service.ScreenCastController>? = null
 ) {
     private val roundRobinCounter = java.util.concurrent.atomic.AtomicInteger(0)
     private fun hasSession(a: AccountEntity) =
@@ -83,12 +84,13 @@ class FeedBridgeRunner @Inject constructor(
                 )
             }
         )
-        runCatching { api.sendBridgeHeartbeat(body).accepted }
-            .onSuccess { accepted ->
-                if (accepted) {
+        runCatching { api.sendBridgeHeartbeat(body) }
+            .onSuccess { resp ->
+                if (resp.accepted) {
                     lastHeartbeatTimeMs = System.currentTimeMillis()
                 }
-                if (accepted && isBridgeEnabled()) {
+                screenCastController?.get()?.setCastEnabled(resp.screenCastEnabled)
+                if (resp.accepted && isBridgeEnabled()) {
                     if (localAccounts.isNotEmpty()) BridgeStatusStore.online()
                     else BridgeStatusStore.error("Add an Instagram account with a saved session to enable bridge actions.")
                 }
@@ -99,6 +101,7 @@ class FeedBridgeRunner @Inject constructor(
                     BridgeStatusStore.offline("Cannot reach bridge server")
                 }
             }
+            .map { it.accepted }
             .getOrDefault(false)
     }
 

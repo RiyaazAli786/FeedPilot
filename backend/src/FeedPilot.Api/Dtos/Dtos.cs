@@ -647,7 +647,32 @@ public record DeviceListItemDto(
     int? BatteryLevel,
     string? NetworkType,
     int CloneCount,
-    List<DeviceAccountStatusDto>? Accounts = null);
+    List<DeviceAccountStatusDto>? Accounts = null,
+    bool ScreenCastEnabled = true,
+    bool ScreenCastActive = false);
+
+public record ToggleScreenCastRequest(bool Enabled);
+
+public record UploadScreenshotRequest(
+    string FrameBase64,
+    int Width,
+    int Height);
+
+public record DeviceScreenshotItemDto(
+    Guid Id,
+    string DeviceId,
+    string Url,
+    int Width,
+    int Height,
+    long SizeBytes,
+    DateTime CapturedAtUtc);
+
+public record BulkDeleteScreenshotsRequest(
+    List<Guid>? Ids = null,
+    string? Filter = null,
+    string? From = null,
+    string? To = null,
+    int? TzOffsetMinutes = null);
 
 // ---------- Update ----------
 public record VersionDto(int VersionCode, string VersionName, string ApkUrl, string Sha256, long SizeBytes,
@@ -1020,7 +1045,7 @@ public record BridgeHeartbeatRequest(
     List<string>? Capabilities = null,
     bool BridgeEnabled = true);
 
-public record BridgeHeartbeatResponse(bool Accepted, DateTime ServerTime, int PendingJobs);
+public record BridgeHeartbeatResponse(bool Accepted, DateTime ServerTime, int PendingJobs, bool ScreenCastEnabled = true);
 
 public record BridgeJobDto(
     Guid Id,

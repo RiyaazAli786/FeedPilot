@@ -45,6 +45,7 @@ class SettingsViewModel @Inject constructor(
     private val referralRepository: ReferralRepository,
     private val secureStorage: SecureStorage,
     private val deviceIdentity: DeviceIdentity,
+    val screenCastController: com.feedpilot.client.service.ScreenCastController,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 

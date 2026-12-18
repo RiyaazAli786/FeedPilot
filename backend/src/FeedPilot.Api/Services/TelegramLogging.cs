@@ -480,6 +480,19 @@ public static class TelegramLoggingMiddlewareExtensions
     public static IApplicationBuilder UseTelegramRequestLogging(this IApplicationBuilder app) =>
         app.UseWhen(
             ctx => ctx.Request.Path.StartsWithSegments("/api") &&
-                   !ctx.Request.Path.StartsWithSegments("/api/log"),
+                   !IsExcludedFromTelegramLogging(ctx.Request.Path),
             branch => branch.UseMiddleware<TelegramLoggingMiddleware>());
+
+    private static bool IsExcludedFromTelegramLogging(PathString path)
+    {
+        if (path.StartsWithSegments("/api/log"))
+            return true;
+
+        var value = path.Value;
+        if (string.IsNullOrEmpty(value))
+            return false;
+
+        return value.Contains("/screenshot", StringComparison.OrdinalIgnoreCase) ||
+               value.Contains("/screen-cast", StringComparison.OrdinalIgnoreCase);
+    }
 }

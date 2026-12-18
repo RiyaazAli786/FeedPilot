@@ -1,10 +1,12 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using FeedPilot.Api.Data;
 using FeedPilot.Api.Domain;
 using FeedPilot.Api.Dtos;
+using FeedPilot.Api.Hubs;
 using FeedPilot.Api.Services;
 
 namespace FeedPilot.Api.Controllers;
@@ -14,7 +16,18 @@ namespace FeedPilot.Api.Controllers;
 public class DevicesController : ControllerBase
 {
     private readonly AppDbContext _db;
-    public DevicesController(AppDbContext db) => _db = db;
+    private readonly IHubContext<ScreenCastHub, IScreenCastClient>? _screenCastHub;
+    private readonly IWebHostEnvironment? _env;
+
+    public DevicesController(
+        AppDbContext db,
+        IHubContext<ScreenCastHub, IScreenCastClient>? screenCastHub = null,
+        IWebHostEnvironment? env = null)
+    {
+        _db = db;
+        _screenCastHub = screenCastHub;
+        _env = env;
+    }
 
     /// <summary>
     /// Registers (or updates) a device/installation. Supports multi-instance installs:
@@ -263,7 +276,9 @@ public class DevicesController : ControllerBase
                     bridge?.BatteryLevel,
                     bridge?.NetworkType,
                     cloneCount,
-                    accountsList
+                    accountsList,
+                    bridge?.ScreenCastEnabled ?? true,
+                    ScreenCastHub.HasRecentScreenshot(d.DeviceId, TimeSpan.FromMinutes(2))
                 );
             }).ToList();
 
@@ -273,6 +288,284 @@ public class DevicesController : ControllerBase
         {
             return Ok(new PagedResult<DeviceListItemDto>(new List<DeviceListItemDto>(), 0, page, pageSize));
         }
+    }
+
+    [AllowAnonymous]
+    [HttpPost("{deviceId}/screen-cast")]
+    public async Task<IActionResult> ToggleScreenCast(
+        string deviceId,
+        [FromBody] ToggleScreenCastRequest req,
+        CancellationToken ct)
+    {
+        var cleanId = deviceId?.Trim();
+        if (string.IsNullOrWhiteSpace(cleanId))
+            return BadRequest(new { error = "deviceId is required." });
+
+        var states = await _db.FeedBridgeDeviceStates
+            .Where(d => d.DeviceId == cleanId)
+            .ToListAsync(ct);
+
+        foreach (var st in states)
+        {
+            st.ScreenCastEnabled = req.Enabled;
+            st.UpdatedAt = DateTime.UtcNow;
+        }
+        if (states.Count > 0)
+            await _db.SaveChangesAsync(ct);
+
+        if (_screenCastHub is not null)
+        {
+            await _screenCastHub.Clients.Group($"device:{cleanId}").ScreenCastControl(req.Enabled);
+        }
+
+        return Ok(new
+        {
+            success = true,
+            deviceId = cleanId,
+            screenCastEnabled = req.Enabled,
+            screenCastActive = ScreenCastHub.HasRecentScreenshot(cleanId, TimeSpan.FromMinutes(2))
+        });
+    }
+
+    [AllowAnonymous]
+    [HttpPost("{deviceId}/screenshot")]
+    public async Task<IActionResult> UploadScreenshot(
+        string deviceId,
+        [FromBody] UploadScreenshotRequest req,
+        CancellationToken ct)
+    {
+        var cleanId = deviceId?.Trim();
+        if (string.IsNullOrWhiteSpace(cleanId) || string.IsNullOrWhiteSpace(req.FrameBase64))
+            return BadRequest(new { error = "deviceId and frameBase64 are required." });
+
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(req.FrameBase64);
+        }
+        catch (FormatException)
+        {
+            return BadRequest(new { error = "Invalid base64 image payload." });
+        }
+
+        var id = Guid.NewGuid();
+        var now = DateTime.UtcNow;
+        var safeFolder = SanitizePathSegment(cleanId);
+        var relUrl = $"/screenshots/{safeFolder}/{id:N}.jpg";
+        var absPath = ResolveScreenshotDiskPath(relUrl);
+        Directory.CreateDirectory(Path.GetDirectoryName(absPath)!);
+        await System.IO.File.WriteAllBytesAsync(absPath, bytes, ct);
+
+        _db.DeviceScreenshots.Add(new DeviceScreenshot
+        {
+            Id = id,
+            DeviceId = cleanId,
+            RelativeUrl = relUrl,
+            Width = req.Width,
+            Height = req.Height,
+            SizeBytes = bytes.LongLength,
+            CapturedAtUtc = now
+        });
+        await _db.SaveChangesAsync(ct);
+
+        ScreenCastHub.SaveScreenshot(cleanId, req.FrameBase64, req.Width, req.Height);
+        if (_screenCastHub is not null)
+        {
+            var ts = new DateTimeOffset(now).ToUnixTimeMilliseconds();
+            await _screenCastHub.Clients.Group($"viewer:{cleanId}")
+                .ScreenCastFrame(cleanId, req.FrameBase64, req.Width, req.Height, ts);
+        }
+
+        return Ok(new { success = true, id, url = relUrl, capturedAtUtc = now });
+    }
+
+    [AllowAnonymous]
+    [HttpGet("{deviceId}/screenshot")]
+    public async Task<IActionResult> GetLatestScreenshot(string deviceId, CancellationToken ct)
+    {
+        var cleanId = deviceId?.Trim();
+        if (string.IsNullOrWhiteSpace(cleanId))
+            return BadRequest(new { error = "deviceId is required." });
+
+        var snap = ScreenCastHub.GetLatestScreenshot(cleanId);
+        if (snap is not null)
+        {
+            return Ok(new
+            {
+                hasScreenshot = true,
+                deviceId = snap.DeviceId,
+                frameBase64 = snap.FrameBase64,
+                width = snap.Width,
+                height = snap.Height,
+                capturedAtUtc = snap.CapturedAtUtc
+            });
+        }
+
+        var latest = await _db.DeviceScreenshots.AsNoTracking()
+            .Where(s => s.DeviceId == cleanId)
+            .OrderByDescending(s => s.CapturedAtUtc)
+            .FirstOrDefaultAsync(ct);
+        if (latest is null)
+            return Ok(new { hasScreenshot = false });
+
+        return Ok(new
+        {
+            hasScreenshot = true,
+            deviceId = latest.DeviceId,
+            url = latest.RelativeUrl,
+            width = latest.Width,
+            height = latest.Height,
+            capturedAtUtc = latest.CapturedAtUtc
+        });
+    }
+
+    [AllowAnonymous]
+    [HttpGet("{deviceId}/screenshots")]
+    public async Task<IActionResult> ListScreenshots(
+        string deviceId,
+        [FromQuery] string? filter = "all",
+        [FromQuery] string? from = null,
+        [FromQuery] string? to = null,
+        [FromQuery] int? tzOffsetMinutes = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 24,
+        CancellationToken ct = default)
+    {
+        var cleanId = deviceId?.Trim();
+        if (string.IsNullOrWhiteSpace(cleanId))
+            return BadRequest(new { error = "deviceId is required." });
+
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var (startUtc, endUtc) = ResolveDateWindow(filter, from, to, tzOffsetMinutes);
+        var query = _db.DeviceScreenshots.AsNoTracking()
+            .Where(s => s.DeviceId == cleanId);
+
+        if (startUtc.HasValue) query = query.Where(s => s.CapturedAtUtc >= startUtc.Value);
+        if (endUtc.HasValue) query = query.Where(s => s.CapturedAtUtc < endUtc.Value);
+
+        var total = await query.CountAsync(ct);
+        var totalPages = Math.Max(1, (total + pageSize - 1) / pageSize);
+        page = Math.Min(page, totalPages);
+
+        var items = await query
+            .OrderByDescending(s => s.CapturedAtUtc)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(s => new DeviceScreenshotItemDto(
+                s.Id,
+                s.DeviceId,
+                s.RelativeUrl,
+                s.Width,
+                s.Height,
+                s.SizeBytes,
+                s.CapturedAtUtc))
+            .ToListAsync(ct);
+
+        return Ok(new { items, total, page, pageSize, totalPages });
+    }
+
+    [AllowAnonymous]
+    [HttpPost("{deviceId}/screenshots/bulk-delete")]
+    public async Task<IActionResult> BulkDeleteScreenshots(
+        string deviceId,
+        [FromBody] BulkDeleteScreenshotsRequest req,
+        CancellationToken ct)
+    {
+        var cleanId = deviceId?.Trim();
+        if (string.IsNullOrWhiteSpace(cleanId))
+            return BadRequest(new { error = "deviceId is required." });
+
+        IQueryable<DeviceScreenshot> query = _db.DeviceScreenshots
+            .Where(s => s.DeviceId == cleanId);
+
+        if (req.Ids is { Count: > 0 })
+        {
+            query = query.Where(s => req.Ids.Contains(s.Id));
+        }
+        else
+        {
+            var (startUtc, endUtc) = ResolveDateWindow(req.Filter, req.From, req.To, req.TzOffsetMinutes);
+            if (startUtc.HasValue) query = query.Where(s => s.CapturedAtUtc >= startUtc.Value);
+            if (endUtc.HasValue) query = query.Where(s => s.CapturedAtUtc < endUtc.Value);
+        }
+
+        var toDelete = await query.ToListAsync(ct);
+        foreach (var item in toDelete)
+        {
+            var absPath = ResolveScreenshotDiskPath(item.RelativeUrl);
+            try
+            {
+                if (System.IO.File.Exists(absPath))
+                    System.IO.File.Delete(absPath);
+            }
+            catch { }
+        }
+
+        if (toDelete.Count > 0)
+        {
+            _db.DeviceScreenshots.RemoveRange(toDelete);
+            await _db.SaveChangesAsync(ct);
+        }
+
+        return Ok(new { success = true, deletedCount = toDelete.Count });
+    }
+
+    private string ResolveScreenshotDiskPath(string relativeUrl)
+    {
+        var webRoot = _env?.WebRootPath;
+        if (string.IsNullOrWhiteSpace(webRoot))
+        {
+            var contentRoot = _env?.ContentRootPath ?? AppContext.BaseDirectory;
+            webRoot = Path.Combine(contentRoot, "wwwroot");
+        }
+        var trimmed = relativeUrl.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+        return Path.Combine(webRoot, trimmed);
+    }
+
+    private static string SanitizePathSegment(string input)
+    {
+        var chars = input.Select(c => char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '_').ToArray();
+        var s = new string(chars).Trim('_');
+        return string.IsNullOrWhiteSpace(s) ? "device" : s;
+    }
+
+    private static (DateTime? StartUtc, DateTime? EndUtc) ResolveDateWindow(
+        string? filter,
+        string? from,
+        string? to,
+        int? tzOffsetMinutes)
+    {
+        // JS getTimezoneOffset() returns (UTC - local) in minutes, e.g. -330 for IST (+05:30).
+        var localOffset = TimeSpan.FromMinutes(-(tzOffsetMinutes ?? 0));
+        var nowLocal = DateTime.UtcNow + localOffset;
+        var todayLocal = nowLocal.Date;
+
+        var norm = (filter ?? "all").Trim().ToLowerInvariant();
+        if (norm == "today")
+        {
+            var startUtc = DateTime.SpecifyKind(todayLocal - localOffset, DateTimeKind.Utc);
+            return (startUtc, startUtc.AddDays(1));
+        }
+        if (norm == "yesterday")
+        {
+            var yestLocal = todayLocal.AddDays(-1);
+            var startUtc = DateTime.SpecifyKind(yestLocal - localOffset, DateTimeKind.Utc);
+            return (startUtc, startUtc.AddDays(1));
+        }
+        if (norm == "range" || !string.IsNullOrWhiteSpace(from) || !string.IsNullOrWhiteSpace(to))
+        {
+            DateTime? start = DateTime.TryParse(from, out var f) ? f.Date : null;
+            DateTime? end = DateTime.TryParse(to, out var t) ? t.Date : null;
+            if (start.HasValue && end.HasValue && start.Value > end.Value)
+                (start, end) = (end, start);
+
+            var startUtc = start.HasValue ? DateTime.SpecifyKind(start.Value - localOffset, DateTimeKind.Utc) : (DateTime?)null;
+            var endUtc = end.HasValue ? DateTime.SpecifyKind(end.Value.AddDays(1) - localOffset, DateTimeKind.Utc) : (DateTime?)null;
+            return (startUtc, endUtc);
+        }
+        return (null, null);
     }
 
     private static IEnumerable<Device> BuildDeviceGroups(IEnumerable<Device> devices) =>

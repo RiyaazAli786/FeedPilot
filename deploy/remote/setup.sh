@@ -56,6 +56,7 @@ docker run -d --name "$APP_NAME" --restart unless-stopped --network host \
   -v "$APP_DIR/storage/upgrade:/app/wwwroot/upgrade" \
   -v "$APP_DIR/storage/comments:/app/wwwroot/comments" \
   -v "$APP_DIR/storage/generator:/app/wwwroot/generator" \
+  -v "$APP_DIR/storage/screenshots:/app/wwwroot/screenshots" \
   "$APP_NAME:latest" >/dev/null
 
 echo "[server] nginx vhost for $DOMAIN"

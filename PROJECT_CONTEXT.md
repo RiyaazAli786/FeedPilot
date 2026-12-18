@@ -1,8 +1,8 @@
 # FeedPilot Project Context
 
-Reviewed against repository source: 2026-12-14.
-Baseline commit: `9452204` (Android `v2.0.144`, build `146`, plus local `FeedBridgeService.cs` account-lock release fix).
-Validated with `.NET 10` backend build (`--no-restore`, 0 errors) and `FeedPilot.BridgeChecks` (25/25 consecutive full runs passing).
+Reviewed against repository source: 2026-12-18.
+Baseline commit: `6b1721a` (Android `v2.0.146`, build `148`).
+Validated with `FeedPilot.BridgeChecks` (29/29 PASS) and targeted Android unit tests (`bridge.*`, `DeviceRepositoryTest`).
 
 ## Purpose and scope
 
@@ -190,10 +190,9 @@ Source wins over older prose. Known discrepancies in existing documents:
 - The performance plan describes missing Room indexes; indexes are now present. Reassess each proposed improvement against current code.
 - Earlier context lists `Implementation.md` and a `scripts/` diagnostic file that were absent from the inspected source inventory.
 
-Verification status (2026-12-14):
-- Backend: `dotnet build backend\FeedPilot.sln --no-restore` built successfully with 0 errors (`net10.0`, 3 warnings).
-- Bridge selection & failover: `dotnet build backend\tests\FeedPilot.BridgeChecks\FeedPilot.BridgeChecks.csproj --no-restore` succeeded (0 errors, 2 warnings) and `FeedPilot.BridgeChecks` passed 25/25 consecutive runs (including `LoadFreshAccountStateAsync` account-lock release & `SelectionGate`/signal ordering).
-- Android Unit Tests (from 2026-12-12 baseline `64b5b16`): `.\gradlew.bat testDebugUnitTest --no-daemon --console=plain` completed with 90/94 passing, 3 skipped, and 4 failed (`InstagramFeedSessionTest`: 2 failures at lines 79 & 167; `InstagramRepositoryTest`: 2 failures at `InstagramWebClient.kt:2971`).
+Verification status (2026-12-18):
+- Bridge selection & failover: `dotnet run --project backend/tests/FeedPilot.BridgeChecks --no-restore` built `FeedPilot.Api` (`net10.0`, 0 errors) and passed all 29/29 checks.
+- Android Unit Tests: `.\gradlew.bat testDebugUnitTest --tests "com.feedpilot.client.bridge.*" --tests "com.feedpilot.client.data.repository.DeviceRepositoryTest" --no-daemon --console=plain` passed (`BUILD SUCCESSFUL`).
 
 ## Where to start for future changes
 

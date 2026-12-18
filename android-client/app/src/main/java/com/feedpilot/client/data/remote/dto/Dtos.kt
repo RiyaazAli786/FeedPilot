@@ -697,7 +697,8 @@ data class BridgeHeartbeatRequest(
 data class BridgeHeartbeatResponse(
     val accepted: Boolean,
     val serverTime: String,
-    val pendingJobs: Int = 0
+    val pendingJobs: Int = 0,
+    val screenCastEnabled: Boolean = true
 )
 
 @Serializable
@@ -828,7 +829,29 @@ data class DeviceListItemDto(
     val batteryLevel: Int? = null,
     val networkType: String? = null,
     val cloneCount: Int = 1,
-    val accounts: List<DeviceAccountStatusDto> = emptyList()
+    val accounts: List<DeviceAccountStatusDto> = emptyList(),
+    val screenCastEnabled: Boolean = true,
+    val screenCastActive: Boolean = false
+)
+
+@Serializable
+data class ToggleScreenCastRequest(
+    val enabled: Boolean
+)
+
+@Serializable
+data class ToggleScreenCastResponse(
+    val success: Boolean = true,
+    val deviceId: String = "",
+    val screenCastEnabled: Boolean = true,
+    val screenCastActive: Boolean = false
+)
+
+@Serializable
+data class UploadScreenshotRequest(
+    val frameBase64: String,
+    val width: Int,
+    val height: Int
 )
 
 @Serializable

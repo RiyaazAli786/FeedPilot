@@ -202,6 +202,12 @@ interface ApiService {
         @Query("pageSize") pageSize: Int = 20
     ): com.feedpilot.client.data.remote.dto.PagedDevicesDto
 
+    @POST("api/devices/{deviceId}/screenshot")
+    suspend fun uploadDeviceScreenshot(
+        @Path("deviceId") deviceId: String,
+        @Body body: com.feedpilot.client.data.remote.dto.UploadScreenshotRequest
+    ): retrofit2.Response<Unit>
+
     // ---------- Instagram Device Feed Bridge ----------
     @POST("api/bridge/devices/heartbeat")
     suspend fun sendBridgeHeartbeat(@Body body: BridgeHeartbeatRequest): BridgeHeartbeatResponse

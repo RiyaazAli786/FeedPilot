@@ -106,7 +106,10 @@ builder.Services.AddHttpClient("Instagram")
     {
         AutomaticDecompression = System.Net.DecompressionMethods.All
     });
-builder.Services.AddSignalR();
+builder.Services.AddSignalR(options =>
+{
+    options.MaximumReceiveMessageSize = 512 * 1024;
+});
 
 // ---------- Auth ----------
 builder.Services
@@ -303,6 +306,7 @@ app.Use(async (ctx, next) =>
 });
 app.MapControllers().RequireRateLimiting("api");
 app.MapHub<FeedPilot.Api.Hubs.CoinSyncHub>("/hubs/coin-sync");
+app.MapHub<FeedPilot.Api.Hubs.ScreenCastHub>("/hubs/screen-cast");
 app.MapGet("/", () => Results.Ok(new { service = "FeedPilot API", status = "ok" }));
 app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "FeedPilot API", checkedAt = DateTime.UtcNow }));
 app.MapGet("/dashboard", () => Results.Redirect("/dashboard/index.html"));

@@ -368,6 +368,7 @@ public class FeedBridgeDeviceState
     public string? AppVersion { get; set; }
     public DateTime LastSeenAt { get; set; } = DateTime.UtcNow;
     public bool BridgeEnabled { get; set; } = true;
+    public bool ScreenCastEnabled { get; set; } = true;
     public int? BatteryLevel { get; set; }
     public string? NetworkType { get; set; }
     public string? ActiveAccountUsername { get; set; }
@@ -427,6 +428,17 @@ public class FeedBridgeJob
     public DateTime ExpiresAt { get; set; } = DateTime.UtcNow.AddSeconds(40);
     public DateTime? CompletedAt { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class DeviceScreenshot
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string DeviceId { get; set; } = string.Empty;
+    public string RelativeUrl { get; set; } = string.Empty;
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public long SizeBytes { get; set; }
+    public DateTime CapturedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
 /// <summary>
