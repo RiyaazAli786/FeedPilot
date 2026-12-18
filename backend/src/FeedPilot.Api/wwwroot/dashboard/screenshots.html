@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FeedPilot — Device Screenshots</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <style>
+    :root {
+      --bg: #f4f6fa;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --brand: #f5a524;
+      --brand-soft: rgba(245, 165, 36, 0.14);
+      --danger: #e11d48;
+      --ok: #10b981;
+      --info: #0ea5e9;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #090b10;
+        --surface: #11151e;
+        --surface-2: #171c28;
+        --border: rgba(255, 255, 255, 0.08);
+        --text: #f3f5f9;
+        --muted: #8e97aa;
+        --brand: #f5a524;
+        --brand-soft: rgba(245, 165, 36, 0.15);
+        --danger: #f43f5e;
+        --ok: #10b981;
+        --info: #38bdf8;
+        --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font: 14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background:
+        radial-gradient(1200px 420px at 50% -120px, rgba(245, 165, 36, 0.07), transparent 70%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      flex-wrap: wrap;
+    }
+
+    .muted { color: var(--muted); }
+
+    button, input[type="date"] {
+      font: inherit;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: var(--brand);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--brand);
+      color: #111;
+      border-color: var(--brand);
+      font-weight: 600;
+    }
+
+    main {
+      width: 100%;
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 18px 20px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      flex: 1;
+    }
+
+    .preview-box {
+      background: #05070b;
+      min-height: 260px;
+      max-height: 520px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+
+    #sc-frame {
+      max-width: 100%;
+      max-height: 490px;
+      border-radius: 8px;
+      display: none;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 12px;
+    }
+
+    .thumb-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .thumb-card img {
+      width: 100%;
+      height: 150px;
+      object-fit: cover;
+      border-radius: 6px;
+      cursor: pointer;
+      background: #05070b;
+    }
+
+    .pager {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div>
+      <strong id="sc-title" style="font-size:16px">1m Screen Screenshots</strong>
+      <div id="sc-status" class="muted" style="font-size:12px">Connecting...</div>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+      <button id="sc-toggle-btn" type="button">Mirror View: ON</button>
+      <button id="sc-refresh-btn" type="button">Refresh</button>
+      <button id="sc-back-btn" type="button">Back to Dashboard</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="preview-box">
+      <img id="sc-frame" alt="Phone Screen">
+      <div id="sc-empty" class="muted" style="font-size:13px; text-align:center; padding:28px">
+        Waiting for 1-minute screenshots from device...<br>
+        <span style="font-size:11px">Make sure Bridge Mode is ON and Cast is enabled.</span>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap">
+        <button type="button" class="sc-filter-btn primary" data-filter="all">All</button>
+        <button type="button" class="sc-filter-btn" data-filter="today">Today</button>
+        <button type="button" class="sc-filter-btn" data-filter="yesterday">Yesterday</button>
+        <input id="sc-from" type="date">
+        <span class="muted" style="font-size:12px">to</span>
+        <input id="sc-to" type="date">
+        <button id="sc-range-apply" type="button">Apply</button>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+        <label style="display:flex; align-items:center; gap:5px; font-size:13px; cursor:pointer">
+          <input id="sc-select-all" type="checkbox"> Select All
+        </label>
+        <button id="sc-del-selected" type="button" disabled style="color:var(--danger)">Delete Selected (0)</button>
+        <button id="sc-del-filtered" type="button" style="color:var(--danger)">Delete Filtered</button>
+      </div>
+    </div>
+
+    <div id="sc-history-grid" class="grid"></div>
+
+    <div class="pager">
+      <span id="sc-hist-count" class="muted">0 screenshots</span>
+      <div style="display:flex; gap:6px">
+        <button id="sc-hist-prev" type="button">Prev</button>
+        <button id="sc-hist-next" type="button">Next</button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const $ = sel => document.querySelector(sel);
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const qs = new URLSearchParams(location.search);
+    const scDeviceId = (qs.get('deviceId') || '').trim();
+    const deviceModel = (qs.get('model') || '').trim();
+    let scEnabled = qs.get('enabled') !== 'false';
+    let scFilter = 'all';
+    let scPage = 1;
+    let scTotalPages = 1;
+    let scSocket = null;
+    const scSelectedIds = new Set();
+
+    const titleText = (deviceModel || 'Android Device') + ' — 1m Screen';
+    document.title = 'FeedPilot — ' + titleText;
+    $('#sc-title').textContent = titleText;
+
+    function syncToggleBtn() {
+      $('#sc-toggle-btn').textContent = scEnabled ? 'Mirror View: ON' : 'Mirror View: OFF';
+      $('#sc-toggle-btn').style.color = scEnabled ? 'var(--ok)' : 'var(--muted)';
+    }
+    syncToggleBtn();
+
+    function updateScSelectionButtons() {
+      const btn = $('#sc-del-selected');
+      btn.textContent = `Delete Selected (${scSelectedIds.size})`;
+      btn.disabled = scSelectedIds.size === 0;
+    }
+
+    async function loadLatestScreenshot() {
+      if (!scDeviceId) return;
+      try {
+        const r = await fetch('/api/devices/' + encodeURIComponent(scDeviceId) + '/screenshot');
+        if (!r.ok) return;
+        const snap = await r.json();
+        if (snap && snap.hasScreenshot && (snap.frameBase64 || snap.url)) {
+          $('#sc-frame').src = snap.frameBase64 ? ('data:image/jpeg;base64,' + snap.frameBase64) : snap.url;
+          $('#sc-frame').style.display = 'block';
+          $('#sc-empty').style.display = 'none';
+          const when = snap.capturedAtUtc ? new Date(snap.capturedAtUtc).toLocaleTimeString() : 'just now';
+          $('#sc-status').textContent = `Last capture: ${when} (${snap.width}x${snap.height})`;
+        } else {
+          $('#sc-status').textContent = scEnabled ? 'Waiting for next 1m screenshot...' : 'Mirror View is OFF';
+        }
+      } catch {}
+    }
+
+    async function loadScreenshotHistory() {
+      if (!scDeviceId) {
+        $('#sc-history-grid').innerHTML = '<div class="muted" style="grid-column:1/-1; text-align:center; padding:24px">Missing deviceId parameter.</div>';
+        return;
+      }
+      const params = new URLSearchParams({
+        filter: scFilter,
+        page: String(scPage),
+        pageSize: '24',
+        tzOffsetMinutes: String(new Date().getTimezoneOffset())
+      });
+      if (scFilter === 'range') {
+        if ($('#sc-from').value) params.set('from', $('#sc-from').value);
+        if ($('#sc-to').value) params.set('to', $('#sc-to').value);
+      }
+      const res = await fetch('/api/devices/' + encodeURIComponent(scDeviceId) + '/screenshots?' + params);
+      if (!res.ok) return;
+      const data = await res.json();
+      scTotalPages = data.totalPages || 1;
+      $('#sc-hist-count').textContent = `${data.total || 0} screenshots (Page ${data.page || 1}/${scTotalPages})`;
+      $('#sc-hist-prev').disabled = (data.page || 1) <= 1;
+      $('#sc-hist-next').disabled = (data.page || 1) >= scTotalPages;
+      $('#sc-select-all').checked = false;
+
+      const grid = $('#sc-history-grid');
+      if (!data.items || data.items.length === 0) {
+        grid.innerHTML = '<div class="muted" style="grid-column:1/-1; text-align:center; padding:24px; font-size:13px">No screenshots for this filter.</div>';
+        return;
+      }
+
+      grid.innerHTML = data.items.map(item => {
+        const checked = scSelectedIds.has(item.id) ? 'checked' : '';
+        const dt = item.capturedAtUtc ? new Date(item.capturedAtUtc) : null;
+        const label = dt ? dt.toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+        return `
+          <div class="thumb-card">
+            <label style="display:flex; align-items:center; justify-content:space-between; gap:4px; font-size:11px; cursor:pointer">
+              <input type="checkbox" class="sc-item-cb" data-id="${esc(item.id)}" ${checked}>
+              <span class="muted">${esc(label)}</span>
+            </label>
+            <img src="${esc(item.url)}" class="sc-thumb-img" data-url="${esc(item.url)}" data-when="${esc(label)}" data-w="${item.width}" data-h="${item.height}">
+          </div>`;
+      }).join('');
+
+      grid.querySelectorAll('.sc-item-cb').forEach(cb => {
+        cb.onchange = () => {
+          if (cb.checked) scSelectedIds.add(cb.dataset.id);
+          else scSelectedIds.delete(cb.dataset.id);
+          updateScSelectionButtons();
+        };
+      });
+
+      grid.querySelectorAll('.sc-thumb-img').forEach(img => {
+        img.onclick = () => {
+          $('#sc-frame').src = img.dataset.url;
+          $('#sc-frame').style.display = 'block';
+          $('#sc-empty').style.display = 'none';
+          $('#sc-status').textContent = `Captured: ${img.dataset.when} (${img.dataset.w}x${img.dataset.h})`;
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+      });
+    }
+
+    function connectViewerSocket() {
+      if (!scDeviceId) return;
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(proto + '//' + location.host + '/hubs/screen-cast');
+      scSocket = ws;
+      let handshakeDone = false;
+
+      ws.onopen = () => ws.send(JSON.stringify({ protocol: 'json', version: 1 }) + '\x1e');
+      ws.onmessage = ev => {
+        const parts = String(ev.data || '').split('\x1e').filter(Boolean);
+        for (const part of parts) {
+          let msg;
+          try { msg = JSON.parse(part); } catch { continue; }
+          if (!handshakeDone) {
+            handshakeDone = true;
+            ws.send(JSON.stringify({ type: 1, target: 'JoinViewer', arguments: [scDeviceId] }) + '\x1e');
+            continue;
+          }
+          if (msg.type === 1 && msg.target === 'ScreenCastFrame' && Array.isArray(msg.arguments)) {
+            const [dId, b64, w, h, ts] = msg.arguments;
+            if (dId === scDeviceId && b64) {
+              $('#sc-frame').src = 'data:image/jpeg;base64,' + b64;
+              $('#sc-frame').style.display = 'block';
+              $('#sc-empty').style.display = 'none';
+              const when = ts ? new Date(ts).toLocaleTimeString() : new Date().toLocaleTimeString();
+              $('#sc-status').textContent = `Last capture: ${when} (${w}x${h})`;
+              if (scPage === 1) loadScreenshotHistory();
+            }
+          }
+        }
+      };
+      ws.onerror = () => { $('#sc-status').textContent = 'WebSocket connection error'; };
+    }
+
+    $('#sc-toggle-btn').onclick = async () => {
+      if (!scDeviceId) return;
+      const next = !scEnabled;
+      $('#sc-toggle-btn').disabled = true;
+      try {
+        const res = await fetch('/api/devices/' + encodeURIComponent(scDeviceId) + '/screen-cast', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: next })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        scEnabled = next;
+        syncToggleBtn();
+        $('#sc-status').textContent = scEnabled ? 'Mirror View ON — waiting for frames...' : 'Mirror View turned OFF';
+      } catch (err) {
+        alert('Screen cast toggle failed: ' + err.message);
+      } finally {
+        $('#sc-toggle-btn').disabled = false;
+      }
+    };
+
+    $('#sc-refresh-btn').onclick = () => {
+      loadLatestScreenshot();
+      loadScreenshotHistory();
+    };
+
+    $('#sc-back-btn').onclick = () => {
+      if (window.opener && !window.opener.closed) {
+        window.close();
+      } else {
+        location.href = '/dashboard/';
+      }
+    };
+
+    document.querySelectorAll('.sc-filter-btn').forEach(btn => {
+      btn.onclick = () => {
+        scFilter = btn.dataset.filter || 'all';
+        scPage = 1;
+        scSelectedIds.clear();
+        updateScSelectionButtons();
+        document.querySelectorAll('.sc-filter-btn').forEach(b => b.classList.toggle('primary', b === btn));
+        loadScreenshotHistory();
+      };
+    });
+
+    $('#sc-range-apply').onclick = () => {
+      scFilter = 'range';
+      scPage = 1;
+      scSelectedIds.clear();
+      updateScSelectionButtons();
+      document.querySelectorAll('.sc-filter-btn').forEach(b => b.classList.remove('primary'));
+      loadScreenshotHistory();
+    };
+
+    $('#sc-hist-prev').onclick = () => { if (scPage > 1) { scPage--; loadScreenshotHistory(); } };
+    $('#sc-hist-next').onclick = () => { if (scPage < scTotalPages) { scPage++; loadScreenshotHistory(); } };
+
+    $('#sc-select-all').onchange = () => {
+      const checked = $('#sc-select-all').checked;
+      document.querySelectorAll('.sc-item-cb').forEach(cb => {
+        cb.checked = checked;
+        if (checked) scSelectedIds.add(cb.dataset.id);
+        else scSelectedIds.delete(cb.dataset.id);
+      });
+      updateScSelectionButtons();
+    };
+
+    $('#sc-del-selected').onclick = async () => {
+      if (scSelectedIds.size === 0 || !scDeviceId) return;
+      if (!confirm(`Delete ${scSelectedIds.size} selected screenshot(s)?`)) return;
+      const res = await fetch('/api/devices/' + encodeURIComponent(scDeviceId) + '/screenshots/bulk-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: Array.from(scSelectedIds) })
+      });
+      if (res.ok) {
+        scSelectedIds.clear();
+        updateScSelectionButtons();
+        loadScreenshotHistory();
+      }
+    };
+
+    $('#sc-del-filtered').onclick = async () => {
+      if (!scDeviceId) return;
+      const label = scFilter === 'range' ? `${$('#sc-from').value || '...'} to ${$('#sc-to').value || '...'}` : scFilter;
+      if (!confirm(`Delete ALL screenshots matching "${label}" for this device?`)) return;
+      const res = await fetch('/api/devices/' + encodeURIComponent(scDeviceId) + '/screenshots/bulk-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filter: scFilter,
+          from: $('#sc-from').value || null,
+          to: $('#sc-to').value || null,
+          tzOffsetMinutes: new Date().getTimezoneOffset()
+        })
+      });
+      if (res.ok) {
+        scSelectedIds.clear();
+        updateScSelectionButtons();
+        loadScreenshotHistory();
+      }
+    };
+
+    loadLatestScreenshot();
+    loadScreenshotHistory();
+    connectViewerSocket();
+  </script>
+</body>
+
+</html>
