@@ -72,6 +72,8 @@ class DeviceSigningInterceptor @Inject constructor(
             // Random per install: still handy to spot reinstalls of the same device apart.
             .addHeader("X-Installation-Id", deviceIdentity.installationId)
             .addHeader("X-App-Instance-Id", deviceIdentity.appInstanceId)
+            .addHeader("X-App-Version", BuildConfig.VERSION_NAME)
+            .addHeader("X-App-Version-Code", BuildConfig.VERSION_CODE.toString())
             .addHeader("X-Request-Timestamp", timestamp)
             .addHeader("X-Request-Signature", signature)
             .build()

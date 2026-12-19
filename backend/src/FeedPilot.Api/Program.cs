@@ -286,6 +286,7 @@ app.UseStaticFiles(new StaticFileOptions
     }
 });
 app.UseRateLimiter();
+app.UseMinAppVersionGuard();
 // Before auth: an unsigned call should never even reach the JWT/admin-key check, let alone a
 // controller. Exempts /api/admin/** — see UseRequestSigning.
 app.UseRequestSigning();

@@ -861,20 +861,30 @@
     /* Tablet: let the header controls wrap instead of squeezing the title. */
     @media (max-width: 860px) {
       header {
-        gap: 8px;
+        padding: 8px 12px;
+        gap: 6px;
       }
 
       header h1 {
-        width: 100%;
+        width: auto;
+        font-size: 16px;
+      }
+
+      header button,
+      header a button {
+        padding: 5px 9px;
+        font-size: 12px;
       }
 
       #key {
         flex: 1;
-        min-width: 140px;
+        min-width: 120px;
+        padding: 5px 9px;
+        font-size: 12px;
       }
 
       main {
-        padding: 14px;
+        padding: 0;
       }
 
       .stat-row {
@@ -969,23 +979,32 @@
 
       .dashboard-toolbar {
         flex: none;
+        padding: 10px 12px 0 12px;
       }
 
       .dashboard-content {
         flex: none;
         overflow: visible;
         min-height: 0;
+        padding: 10px 12px 14px 12px;
       }
 
       .wrap {
         border: 0;
         background: transparent;
-        overflow-x: visible;
+        overflow: visible !important;
+        border-radius: 0;
       }
 
-      table {
-        min-width: 0;
-        width: 100%;
+      table,
+      tbody {
+        display: block;
+        min-width: 0 !important;
+        width: 100% !important;
+      }
+
+      #orders-table {
+        min-width: 0 !important;
       }
 
       thead {
@@ -1013,9 +1032,15 @@
        or how long its content is. */
       td {
         display: block;
+        width: 100%;
         padding: 6px 0;
         border: 0;
-        text-align: left;
+        text-align: left !important;
+      }
+
+      .id-line {
+        justify-content: flex-start;
+        flex-wrap: wrap;
       }
 
       td::before {
@@ -1055,11 +1080,15 @@
       }
 
       .pager {
+        position: sticky;
+        bottom: 8px;
+        z-index: 20;
         justify-content: space-between;
         padding: 10px 12px;
-        margin-top: 4px;
+        margin-top: 6px;
         border: 1px solid var(--border);
         border-radius: 12px;
+        box-shadow: var(--shadow-sm);
       }
 
       .filters {
@@ -1090,6 +1119,12 @@
 
       dialog {
         width: 96vw;
+        max-width: 96vw !important;
+      }
+
+      dialog form {
+        min-width: 0 !important;
+        width: 100%;
       }
     }
   </style>
