@@ -1017,8 +1017,8 @@
 
       tr {
         display: block;
-        margin-bottom: 10px;
-        padding: 12px;
+        margin-bottom: 8px;
+        padding: 10px 12px;
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 12px;
@@ -1030,17 +1030,33 @@
        make them wrap — they just overflowed past the edge of the screen, so only the label
        was ever visible. Stacking sidesteps that regardless of how many children a cell has
        or how long its content is. */
-      td {
+      td,
+      #devices-table td {
         display: block;
         width: 100%;
-        padding: 6px 0;
+        padding: 4px 0;
         border: 0;
         text-align: left !important;
       }
 
-      .id-line {
-        justify-content: flex-start;
+      .id-line,
+      #devices-table .id-line {
+        justify-content: flex-start !important;
         flex-wrap: wrap;
+      }
+
+      #devices-table .idf {
+        text-align: left !important;
+      }
+
+      td:last-child:not(:empty) {
+        padding-top: 8px;
+        margin-top: 4px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 6px;
       }
 
       td::before {
@@ -1081,14 +1097,16 @@
 
       .pager {
         position: sticky;
-        bottom: 8px;
+        bottom: 0;
         z-index: 20;
         justify-content: space-between;
-        padding: 10px 12px;
-        margin-top: 6px;
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        box-shadow: var(--shadow-sm);
+        padding: 10px 14px;
+        margin: 6px -12px -14px -12px;
+        background: var(--surface);
+        border: 0;
+        border-top: 1px solid var(--border);
+        border-radius: 0;
+        box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.25);
       }
 
       .filters {
